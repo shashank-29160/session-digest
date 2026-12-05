@@ -8,7 +8,7 @@ Session Digest looks through your earlier Claude chats and tells you, in plain w
 
 ## Open the page any time
 
-Type **`digest`** in a terminal. In any Claude chat type **`! digest`** (with the exclamation mark) or **`/session-digest`**. It refreshes the digest and opens the page in your browser, from any folder. On Windows you can also use the **Session Digest** item in the Start menu; on a Mac, Spotlight → **Session Digest**. If `digest` is not found, open a **new** terminal window (details in [Everyday use](#3-everyday-use)).
+Type **`digest`** in a terminal. In any Claude chat type **`/session-digest`** (works in every chat). Or run the command from inside the chat with the exclamation mark: **`! digest`**; on Windows, if the chat says `digest: command not found`, type **`! digest.cmd`** instead. It refreshes the digest and opens the page in your browser, from any folder. On Windows you can also use the **Session Digest** item in the Start menu; on a Mac, Spotlight → **Session Digest**. If `digest` is not found, open a **new** terminal window (details in [Everyday use](#3-everyday-use)).
 
 A longer illustrated guide is in [`docs/Session-Digest-Guide.pdf`](docs/Session-Digest-Guide.pdf).
 
@@ -87,7 +87,7 @@ The scheduled job only runs `digest.cjs run --if-due --notify`. It exits within 
 
 | I want to | Do this |
 | --- | --- |
-| **Open the latest digest page** (from anywhere) | Type `digest` in a terminal, or `! digest` inside any Claude session, or `/session-digest` in any Claude session. It refreshes the digest first, then opens the page in your browser. |
+| **Open the latest digest page** (from anywhere) | Type `digest` in a terminal, or `/session-digest` in any Claude session (or `! digest` in the chat; on Windows use `! digest.cmd` if the chat cannot find `digest`). It refreshes the digest first, then opens the page in your browser. |
 | Open it from Windows | Start menu → **Session Digest**, or click the notification. |
 | Open it from a Mac | Spotlight → **Session Digest**. |
 | Tick items | Tick the box in the page. Ticking only changes the list, never your chats. Or `digest done 1 3`, `digest skip 2`, `digest wrong 5`. |

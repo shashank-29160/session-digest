@@ -48,7 +48,7 @@ No restart is needed; the schedule reads the new rules at its next check. At ins
 
 | I want to | Do this |
 | --- | --- |
-| Open the latest page, from anywhere | Type **`digest`** in any terminal, or **`! digest`** inside any Claude session, or **`/session-digest`** in any session. It rebuilds the digest first, then opens the page in your browser, so it works whichever folder a session has open |
+| Open the latest page, from anywhere | Type **`digest`** in any terminal, or **`/session-digest`** in any session (or **`! digest`** in the chat; on Windows use **`! digest.cmd`** if the chat cannot find `digest`). It rebuilds the digest first, then opens the page in your browser, so it works whichever folder a session has open |
 | Open the page (other ways) | Click the notification, or Start menu > **Session Digest** (Mac: Spotlight > **Session Digest**), or `node digest.cjs ui` |
 | Look at an item tomorrow instead | Page > **Snooze** on the item: hidden until 09:00 tomorrow, then listed again if it is still open. **Undo** cancels it |
 | Tick things | Tick the box in the page. Or `node digest.cjs done 1 3` / `skip 2` / `wrong 5` |
