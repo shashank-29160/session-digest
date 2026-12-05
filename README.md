@@ -6,6 +6,10 @@ Session Digest looks through your earlier Claude chats and tells you, in plain w
 - **Works on Windows and macOS.** Windows is tested end to end. macOS is written but **not yet tested on a real Mac** (see [Mac notes](#mac-notes)).
 - **No admin rights, no dependencies.** Plain Node.js scripts, nothing to `npm install`.
 
+## Open the page any time
+
+Type **`digest`** in a terminal. In any Claude chat type **`! digest`** (with the exclamation mark) or **`/session-digest`**. It refreshes the digest and opens the page in your browser, from any folder. On Windows you can also use the **Session Digest** item in the Start menu; on a Mac, Spotlight → **Session Digest**. If `digest` is not found, open a **new** terminal window (details in [Everyday use](#3-everyday-use)).
+
 A longer illustrated guide is in [`docs/Session-Digest-Guide.pdf`](docs/Session-Digest-Guide.pdf).
 
 
@@ -132,15 +136,40 @@ From the terminal: `digest worktrees` lists them with sizes; `digest worktrees -
 
 ## 5. Ask Claude (optional)
 
-For chats the rules cannot judge, the **Ask Claude** button (or **Explain** on one chat) asks Claude for a short opinion.
+For chats the rules cannot judge, the **Ask Claude** button (or **Explain** on one chat) asks Claude for a short opinion. Everything else in Session Digest works without it, so you can skip this section.
 
-- It first shows how many chats and about how many tokens it would use, and **sends nothing until you confirm**. The answer is advice only: it never ticks, skips or deletes anything.
-- **Setup:** the `claude` command must be installed and signed in once.
-  1. Install Claude Code if you do not have it. Windows PowerShell: `irm https://claude.ai/install.ps1 | iex`. Mac: `curl -fsSL https://claude.ai/install.sh | bash`.
-  2. Sign in once: `claude auth login` (a browser window opens). On Windows the installer puts `claude.exe` in `%USERPROFILE%\.local\bin`; Session Digest finds it there even if it is not on your PATH, so run it as `& "$env:USERPROFILE\.local\bin\claude.exe" auth login` if `claude` is not found.
-  3. Check: `claude auth status` should show `"loggedIn": true`. `digest review` should then say mode `claude command`.
-- **Without it,** the panel offers copy and paste: copy the prompt, paste it into any Claude chat, paste the answer back.
-- From the terminal: `digest review` (shows the cost, sends nothing), `digest review --run` (sends after you decide to run it), `digest review --print` (prompt to paste elsewhere), `digest review --save -` (read a pasted answer from stdin).
+### What you need (one-time, about 5 minutes)
+
+| Need | Why |
+| --- | --- |
+| A Claude account (the one you already use for Claude Code or the Claude app) | The answer is produced under your account, so it counts towards **your** usage. |
+| The `claude` command (Claude Code) installed on this computer | The page runs it for you; there is no key to paste anywhere. |
+| Signed in once with `claude auth login` | Without a sign-in the page cannot send, and says so. |
+
+1. **Install Claude Code** if you do not have it. Windows PowerShell: `irm https://claude.ai/install.ps1 | iex`. Mac: `curl -fsSL https://claude.ai/install.sh | bash`. Open a **new** terminal afterwards.
+2. **Sign in once:** `claude auth login` (a browser window opens; approve it). On Windows the installer puts `claude.exe` in `%USERPROFILE%\.local\bin`; Session Digest finds it there even if it is not on your PATH, so if `claude` is not found run `& "$env:USERPROFILE\.local\bin\claude.exe" auth login`.
+3. **Check:** `claude auth status` should show `"loggedIn": true`, and `digest review` should say mode `claude command`. If so, you are ready.
+
+You do not need to restart Session Digest or change any setting: the page looks again every time you press the button.
+
+### How to use it
+
+1. Open the page (`digest`) and press **Ask Claude** at the top. To judge only one chat, press **Explain** on that chat instead.
+2. The panel tells you **how many short excerpts** it would send and **about how many tokens** that costs. **Nothing is sent yet.**
+3. Press **Send to Claude**. It takes a short while; the button says "Asking Claude...".
+4. The verdict appears beside each chat as advice (for example, probably finished or still open). It **never ticks, skips or deletes anything**: you still decide.
+
+What is sent: short excerpts of at most 20 chats, each chat judged once (a chat already judged is skipped next time). Nothing is sent without your press of the button, and never by the scheduled job.
+
+### If something is missing
+
+| The panel says | Do this |
+| --- | --- |
+| "The claude command was not found here" | Do step 1 above, then press **Ask Claude** again. |
+| "installed but not signed in" | Do step 2 above (`claude auth login`), then press **Ask Claude** again. |
+| Neither works for you (for example no Claude Code allowed on this computer) | Use **copy and paste**: press **Copy prompt**, paste it into any Claude chat, paste the answer into the box, press **Save answer**. Same result, no command needed. |
+
+From the terminal: `digest review` (shows the cost, sends nothing), `digest review --run` (sends), `digest review --print` (prompt to paste elsewhere), `digest review --save -` (read a pasted answer from stdin).
 
 ---
 
@@ -160,6 +189,34 @@ For chats the rules cannot judge, the **Ask Claude** button (or **Explain** on o
 | Digest files (`LATEST.md`, one dated file per day, handoff notes) | The digest folder chosen at install. |
 | Program, settings, ticks, counters | `~/.claude/session-digest` (`config.json`, `state.json`, `digest-data.json`). |
 | Notification receipts | `~/.claude/session-digest/notify-log.json` |
+
+---
+
+## First-time questions
+
+**What does it actually read?** The chat records Claude already keeps on your own computer (under `~/.claude`). For worktrees it also asks git whether anything is unsaved. It does not read the contents of your project files, and it changes none of your chats.
+
+**Does it cost anything?** No tokens. The scan uses plain rules on your computer. Only the optional **Ask Claude** button can use tokens, and only after you confirm the estimate.
+
+**Do I need to keep Claude open?** No. A small background job runs at the times you choose. If the computer was asleep or off, it catches up once when it is back (one notification, not a pile).
+
+**What do Done, Snooze and Skip mean?** **Done**: finished, it leaves the list. **Snooze**: hide until 09:00 tomorrow, then it returns if still open. **Skip**: not yours or not needed, hidden for good. **Undo** brings any of them back. These only change this list, never your chats.
+
+**Is it safe to press Remove on a worktree?** Only worktrees with nothing unsaved get a Remove button, and the check is repeated right before deleting. The branch is kept, so the work can be brought back with `git worktree add`.
+
+**How often will it notify me?** Once per time you chose, never more (up to 4 times a day). You can change the times, weekdays and what a notification is for in the page under Notifications, or turn them off.
+
+**Is it shared with my team?** No. Everything stays on your computer. Each person installs their own copy, and nobody can see anyone else's chats or ticks.
+
+**Which Claude apps does it cover?** Chats from Claude Code and the Claude desktop app's Code tab, because they save to the same place. Chats in the plain Claude web chat are not on your computer, so they are not included.
+
+**Does it work offline?** Yes. The only parts that need the internet are the optional Ask Claude button and the optional GitHub pull-request lookup.
+
+**What if the verdict is wrong?** Use **Skip** on a chat that is not really open, or **wrong** (`digest wrong <number>`) on one listed as done that is not. It is a helper that errs on the side of showing you more, not a judge.
+
+**Can I stop it?** Yes: `node install.cjs --remove` removes the schedule, the session-start hook and the `digest` command. Your digests and notes stay until you delete them.
+
+**See the tour again?** Press **Take the tour** at the top of the page. It opens by itself only the first time.
 
 ---
 
