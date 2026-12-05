@@ -1,0 +1,47 @@
+name: platform-check
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-13, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Self-check (all built-in checks)
+        run: node selftest.cjs
+      - name: Installer preview (changes nothing)
+        run: node install.cjs --print
+      - name: Real install, use, uninstall (temporary home folder)
+        shell: bash
+        run: |
+          set -x
+          export HOME="$RUNNER_TEMP/sdhome"
+          export USERPROFILE="$HOME"
+          mkdir -p "$HOME/.claude/projects"
+          git config --global user.email ci@example.com
+          git config --global user.name ci
+          node install.cjs --apply --folder "$HOME/SessionDigest"
+          export PATH="$HOME/.local/bin:$PATH"
+          ls -la "$HOME/.local/bin" || true
+          ls -la "$HOME/Library/LaunchAgents" || true
+          node "$HOME/.claude/session-digest/bin/digest.cjs" run
+          node "$HOME/.claude/session-digest/bin/digest.cjs" status
+          node "$HOME/.claude/session-digest/bin/digest.cjs" settings
+          node "$HOME/.claude/session-digest/bin/digest.cjs" worktrees
+          node "$HOME/.claude/session-digest/bin/digest.cjs" review
+          node "$HOME/.claude/session-digest/bin/digest.cjs" stats
+          if [ "$RUNNER_OS" != "Windows" ]; then digest status; fi
+          node "$HOME/.claude/session-digest/bin/digest.cjs" ui --no-open --no-refresh > ui.out 2>&1 || true
+          cat ui.out
+          grep -q "127.0.0.1" ui.out
+          node install.cjs --remove
+          ls -la "$HOME/Library/LaunchAgents" || true
