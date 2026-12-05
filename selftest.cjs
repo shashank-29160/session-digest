@@ -563,6 +563,7 @@ ok(/""C:\\u\\digest\.cjs"" ui", 0, False/.test(ov) && /If Not fso\.FileExists\(n
   ok(/Refreshing the digest/.test(fs.readFileSync(path.join(__dirname,"digest.cjs"),"utf8")) && /no-refresh/.test(fs.readFileSync(path.join(__dirname,"digest.cjs"),"utf8")), "ui rebuilds the digest first so the page is always the latest (unless fresh or --no-refresh)");
 ok(/every.{0,4} Claude session/.test(fs.readFileSync(path.join(__dirname,"skill","SKILL.md"),"utf8")) && fs.readFileSync(path.join(__dirname,"skill","SKILL.md"),"utf8").includes("digest.cjs\" ui"), "the user-level skill opens the page by default, in any session");
 ok(/function writeShim/.test(fs.readFileSync(path.join(__dirname,"install.cjs"),"utf8")) && /Removed the .digest. command/.test(fs.readFileSync(path.join(__dirname,"install.cjs"),"utf8")), "the installer adds and removes the one-word digest command");
+ok(/function shimShFile/.test(fs.readFileSync(path.join(__dirname,"install.cjs"),"utf8")) && /Git Bash/.test(fs.readFileSync(path.join(__dirname,"install.cjs"),"utf8")) && /unlinkSync\(shimShFile\(\)\)/.test(fs.readFileSync(path.join(__dirname,"install.cjs"),"utf8")), "on Windows the installer also writes (and removes) a plain 'digest' script so Git Bash finds the command");
 {
   // snooze: hidden until 09:00 tomorrow, then back by itself; Undo cancels it
   const dm0 = require("./digest.cjs"); const sh = fs.mkdtempSync(path.join(os.tmpdir(), "sd-snooze-")); const sid = "abcdef01";

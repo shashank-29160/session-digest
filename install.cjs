@@ -114,11 +114,16 @@ function recentWorkspace() {
 /** one short command that works in every terminal and every Claude session: `digest` opens the latest digest page; `digest status|stats|settings...` pass through */
 function shimDir() { if (process.platform === "win32") return path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), "Microsoft", "WindowsApps"); return path.join(os.homedir(), ".local", "bin"); }
 function shimFile() { return path.join(shimDir(), process.platform === "win32" ? "digest.cmd" : "digest"); }
+function shimShFile() { return path.join(shimDir(), "digest"); } // Windows only: the Git Bash twin of digest.cmd
 function writeShim() {
   const tool = path.join(BIN, "digest.cjs"), f = shimFile();
   fs.mkdirSync(path.dirname(f), { recursive: true });
-  if (process.platform === "win32") fs.writeFileSync(f, `@echo off\r\nif "%~1"=="" ("${process.execPath}" "${tool}" ui) else ("${process.execPath}" "${tool}" %*)\r\n`);
-  else { fs.writeFileSync(f, `#!/bin/sh\nif [ $# -eq 0 ]; then exec "${process.execPath}" "${tool}" ui; else exec "${process.execPath}" "${tool}" "$@"; fi\n`); fs.chmodSync(f, 0o755); }
+  if (process.platform === "win32") {
+    fs.writeFileSync(f, `@echo off\r\nif "%~1"=="" ("${process.execPath}" "${tool}" ui) else ("${process.execPath}" "${tool}" %*)\r\n`);
+    // Claude's own `!` command line on Windows is Git Bash, which does not run .cmd files by their short name: add a plain-text twin next to it
+    const n = process.execPath.replace(/\\/g, "/"), t = tool.replace(/\\/g, "/");
+    fs.writeFileSync(shimShFile(), `#!/bin/sh\nif [ $# -eq 0 ]; then exec "${n}" "${t}" ui; else exec "${n}" "${t}" "$@"; fi\n`);
+  } else { fs.writeFileSync(f, `#!/bin/sh\nif [ $# -eq 0 ]; then exec "${process.execPath}" "${tool}" ui; else exec "${process.execPath}" "${tool}" "$@"; fi\n`); fs.chmodSync(f, 0o755); }
   const onPath = (process.env.PATH || "").split(path.delimiter).some((p) => path.resolve(p || ".").toLowerCase() === path.resolve(path.dirname(f)).toLowerCase());
   return { file: f, onPath };
 }
@@ -209,6 +214,7 @@ function main() {
   }
   if (argv.includes("--remove")) {
     try { fs.unlinkSync(shimFile()); console.log("Removed the `digest` command."); } catch { /* none */ }
+    if (process.platform === "win32") { try { fs.unlinkSync(shimShFile()); } catch { /* none */ } }
     const rh = removeHook(settingsPath()); if (rh.removed) console.log("Removed the Claude session-start summary hook.");
     if (process.platform === "win32") console.log(spawnSync("schtasks", ["/Delete", "/TN", TASK, "/F"], { encoding: "utf8" }).stdout);
     else if (process.platform === "darwin") { spawnSync("launchctl", ["bootout", `gui/${process.getuid()}/${LABEL}`]); try { fs.unlinkSync(d.name); } catch { /* none */ } console.log("removed"); }
