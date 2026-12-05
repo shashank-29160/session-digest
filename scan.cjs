@@ -77,14 +77,16 @@ const textOf = (c) => {
   if (!Array.isArray(c)) return "";
   return c.map((b) => (b.type === "text" ? b.text : b.type === "tool_result" ? (typeof b.content === "string" ? b.content : Array.isArray(b.content) ? b.content.map((x) => x.text || "").join(" ") : "") : "")).join(" ");
 };
+// text the harness injects as a "user" turn (background-task events, system reminders, slash-command wrappers) is not the person answering
+const AUTOMATED = /^\s*(?:<task-notification|<system-reminder|<command-(?:name|message|args)|<local-command|\[SYSTEM NOTIFICATION|Caveat: The messages below)/;
 const isUserText = (e) => {
   if (e.type !== "user" || !e.message) return false;
   const c = e.message.content;
-  if (typeof c === "string") return c.trim().length > 0;
-  return Array.isArray(c) && c.some((b) => b.type === "text" && b.text && b.text.trim());
+  if (typeof c === "string") return c.trim().length > 0 && !AUTOMATED.test(c);
+  return Array.isArray(c) && c.some((b) => b.type === "text" && b.text && b.text.trim() && !AUTOMATED.test(b.text));
 };
 const PR_RE = /github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/g;
-const addPrs = (set, text) => { for (const m of String(text).matchAll(PR_RE)) if (m[1] !== "owner/repo") set.add(m[1] + "#" + m[2]); };
+const addPrs = (set, text) => { for (const m of String(text).matchAll(PR_RE)) if (!/^(?:owner|acme|example|your-?org|my-?org|org|user)\//i.test(m[1])) set.add(m[1] + "#" + m[2]); };
 
 // ---------- task-list simulation (update_plan / TodoWrite) ----------
 function applyPlan(state, name, input) {
@@ -113,7 +115,7 @@ function parseSession(file, stat) {
     title: "", firstPrompt: "", cwd: "", branch: "", entry: "",
     firstTs: null, lastTs: null, nAssistant: 0, nTool: 0, nUser: 0,
     ctxTokens: 0, lastAssistantText: "", lastEvent: "", wrap: null, plan: [], prs: new Set(),
-    answeredAfterWrap: false, seq: 0, wrapSeq: -1, planSeq: -1, textSeq: -1, partial: bytesPartial(stat.size),
+    answeredAfterWrap: false, textsSincePlan: 0, seq: 0, wrapSeq: -1, planSeq: -1, textSeq: -1, partial: bytesPartial(stat.size),
   };
   let lastKind = null; // "assistant-end" | "assistant-tool" | "user-text" | "tool-result"
   for (const e of lines) {
@@ -133,11 +135,11 @@ function parseSession(file, stat) {
       s.nAssistant++;
       const blocks = Array.isArray(m.content) ? m.content : [];
       for (const b of blocks) {
-        if (b.type === "text" && b.text && b.text.trim()) { s.lastAssistantText = b.text; s.textSeq = ++s.seq; addPrs(s.prs, b.text); }
+        if (b.type === "text" && b.text && b.text.trim()) { s.lastAssistantText = b.text; s.textSeq = ++s.seq; s.textsSincePlan++; addPrs(s.prs, b.text); }
         if (b.type === "tool_use") {
           s.nTool++;
           if (/wrap_up$/.test(b.name)) { s.wrap = b.input || {}; s.answeredAfterWrap = false; s.wrapSeq = ++s.seq; }
-          else if (/update_plan$|^TodoWrite$/.test(b.name)) { s.plan = applyPlan(s.plan, b.name, b.input || {}); s.planSeq = ++s.seq; }
+          else if (/update_plan$|^TodoWrite$/.test(b.name)) { s.plan = applyPlan(s.plan, b.name, b.input || {}); s.planSeq = ++s.seq; s.textsSincePlan = 0; }
         }
       }
       lastKind = m.stop_reason === "tool_use" ? "assistant-tool" : "assistant-end";
@@ -153,6 +155,13 @@ function parseSession(file, stat) {
 
 // ---------- git (once per folder, attached to the newest session of that folder) ----------
 const gitCache = new Map();
+const topCache = new Map();
+function repoTop(cwd) { // the git repo folder a path belongs to (a subfolder and its repo are the same repo)
+  if (topCache.has(cwd)) return topCache.get(cwd);
+  let top = null;
+  try { const r = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8", timeout: 8000, windowsHide: true }); if (r.status === 0) top = String(r.stdout).trim().replace(/\//g, path.sep) || null; } catch { /* not a repo */ }
+  topCache.set(cwd, top); return top;
+}
 function gitState(cwd) {
   if (gitCache.has(cwd)) return gitCache.get(cwd);
   let r = null;
@@ -231,7 +240,7 @@ function prStates(keys, { net = true, maxCalls = 15, ttlMs = 2 * 3600 * 1000, ho
 
 // ---------- classify ----------
 // Bias: when unsure, show the line (hiding a real leftover is the worst failure).
-const REASSURE = /\b(?:nothing was written|no writes|reads? only|read-only|not posted anywhere|changed no files|no files (?:were )?changed)\b/i;
+const REASSURE = /\b(?:nothing was written|no writes|reads? only|read-only|not posted anywhere|changed no files|no files (?:were )?changed|glad (?:that|it)|good luck|nice work|well done|thanks|thank you)\b/i;
 const OWED = /\b(?:not|never) (?:yet )?(?:done|verified|checked|committed|pushed|updated|tested|run|merged|posted|approved|reviewed)\b|\bnothing (?:is |has been )?(?:committed|pushed|retired|merged)\b|\bpending\b|\bawaiting\b|\bwaiting (?:on|for)\b|\bblocked\b|\bstill (?:needs?|waiting|open|pending)\b|\bready for review\b|\bneeds? (?:review|approval)\b|\bfollow-?up\b|\bleft to\b|\bnot tested yet\b|\b(?:next step|to ?do|remaining|tomorrow|next session|will need to)\b|\b(?:hasn'?t been|haven'?t been|wasn'?t (?:run|tested|deployed)|untested|unverified|please (?:run|check|review|confirm)|TBD|not yet \w+)\b/i;
 const PR_TOPIC = /\b(?:review|CI|merge[d]?|pending|ready for review)\b/i;
 const FOLLOW = /follow-?up|after (?:the )?merge|flip|remove|re-?close|registry|retire/i;
@@ -244,7 +253,7 @@ function classify(s, now, gitOwner, prInfo, cleanupD) {
   const idleMin = (now - Date.parse(s.lastTs)) / 60000;
   const ageDays = (now - Date.parse(s.lastTs)) / 86400000;
   const w = s.wrap && !s.answeredAfterWrap ? s.wrap : null;
-  const planLive = s.plan.length > 0 && s.planSeq > s.wrapSeq; // plan touched after the last closing recap = turn not closed
+  const planLive = s.plan.length > 0 && s.planSeq > s.wrapSeq && s.textsSincePlan < 5; // 5+ replies since the list was last touched: it no longer describes the work // plan touched after the last closing recap = turn not closed
 
   if (w && w.ask) items.push({ kind: "ask", icon: "❓", text: "Waiting on you: " + clip(w.ask, 140) });
   if (s.lastEvent === "user-text") items.push({ kind: "unanswered", icon: "❓", text: "Your last message got no finished reply" });
@@ -257,7 +266,7 @@ function classify(s, now, gitOwner, prInfo, cleanupD) {
   const unquote = (t) => String(t).replace(/```[\s\S]*?(```|$)/g, " ").replace(/^\s*>.*$/gm, " "); // fenced drafts (Slack texts, code) and > quotes are not tasks
   const sents = (t) => unquote(t).split(/(?<=[.!?])\s+|\n+(?=[-*•]\s)/);
   let owed = [];
-  if (s.wrap && s.wrap.recap) owed = owed.concat(sents(s.wrap.recap));
+  if (s.wrap && s.wrap.recap && !s.answeredAfterWrap) owed = owed.concat(sents(s.wrap.recap)); // after a reply the recap is history
   if (s.lastEvent === "assistant-end" && s.lastAssistantText && (!s.wrap || s.textSeq > s.wrapSeq)) {
     const t = s.lastAssistantText.trim();
     const lastPara = t.split(/\n\s*\n/).pop();
@@ -291,10 +300,12 @@ function classify(s, now, gitOwner, prInfo, cleanupD) {
     const bits = [];
     if (gitOwner.dirty) bits.push(gitOwner.dirty + " uncommitted file(s)");
     if (gitOwner.unpushed) bits.push(gitOwner.unpushed + " unpushed commit(s)");
-    if (bits.length) items.push({ kind: "git", icon: "📤", text: bits.join(", ") + " in " + path.basename(s.cwd) });
+    if (bits.length) items.push({ kind: "git", icon: "📤", text: bits.join(", ") + " in " + path.basename(gitOwner.top || s.cwd) });
   }
 
-  const closed = (s.wrap && !s.wrap.ask) || (s.plan.length > 0 && !planLive) || (s.plan.length > 0 && s.plan.every((p) => p.status === "completed"));
+  // "finished" must describe how the chat ENDED. A closing recap or a task list that came before a later reply of the person is history:
+  // the chat went on (new questions, drafts, 'tell me and I'll re-run'), so it is only "worth a look", never "done"
+  const closed = (s.wrap && !s.wrap.ask && !s.answeredAfterWrap) || (s.plan.length > 0 && !planLive && !s.answeredAfterWrap) || (s.plan.length > 0 && s.plan.every((p) => p.status === "completed") && !s.answeredAfterWrap);
   const hard = items.filter((i) => !["pr-note", "git", "pr-merged"].includes(i.kind) || i.kind === "pr-merged");
   let state;
   if (hard.length) state = "open";
@@ -316,16 +327,21 @@ function scan(opt = {}) {
   const now = Date.now();
   const cleanupD = opt.cleanupDays || cleanupDays();
 
-  const files = [];
+  const all = [];
   if (fs.existsSync(root)) for (const d of fs.readdirSync(root)) {
     if (opt.project && !d.includes(opt.project)) continue;
     const dir = path.join(root, d);
     let ents; try { ents = fs.readdirSync(dir); } catch { continue; }
     for (const f of ents) if (f.endsWith(".jsonl")) {
       const fp = path.join(dir, f);
-      try { const st = fs.statSync(fp); if (now - st.mtimeMs <= days * 86400000 && now - st.mtimeMs >= idleMin * 60000) files.push({ fp, st }); } catch { /* gone */ }
+      try { const st = fs.statSync(fp); if (now - st.mtimeMs <= days * 86400000) all.push({ fp, st, id: f }); } catch { /* gone */ }
     }
   }
+  // the same session id can exist in two project folders (a chat resumed from another folder): only the newest copy counts,
+  // and when that copy is still being written (live chat) the session is skipped altogether instead of showing a stale copy
+  const newest = new Map();
+  for (const x of all) { const k = newest.get(x.id); if (!k || x.st.mtimeMs > k.st.mtimeMs) newest.set(x.id, x); }
+  const files = [...newest.values()].filter((x) => now - x.st.mtimeMs >= idleMin * 60000);
   const sessions = [];
   let parsedOk = 0; // files that yielded at least one assistant turn: if this collapses, the transcript format probably changed
   for (const { fp, st } of files) {
@@ -344,10 +360,13 @@ function scan(opt = {}) {
   const gitDone = new Set();
   const out = sessions.map((s) => {
     let g = null;
-    if (opt.git !== false && s.cwd && !gitDone.has(s.cwd)) { gitDone.add(s.cwd); g = gitState(s.cwd); }
+    if (opt.git !== false && s.cwd) {
+      const top = repoTop(s.cwd) || s.cwd;
+      if (!gitDone.has(top)) { gitDone.add(top); g = gitState(s.cwd); if (g) g = Object.assign({}, g, { top }); }
+    }
     const c = classify(s, now, g, prInfo, cleanupD);
     return { id: s.id, title: clip(s.title, 80), first: clip(s.firstPrompt, 300), recap: clip(s.wrap && s.wrap.recap, 500), lastText: clip(s.lastAssistantText, 300),
-      cwd: s.cwd, branch: s.branch, entry: s.entry || "cli/ide", lastTs: s.lastTs, ageDays: +c.ageDays.toFixed(1), ctxTokens: s.ctxTokens, bytes: s.bytes,
+      cwd: s.cwd, branch: s.branch, entry: s.entry || "cli/ide", lastTs: s.lastTs, ageDays: +c.ageDays.toFixed(1), ageExact: c.ageDays, ctxTokens: s.ctxTokens, bytes: s.bytes,
       state: c.state, why: c.why, stale: c.stale, vanishing: c.vanishing, items: c.items, prs: [...s.prs].slice(0, 4).map((k) => ({ k, ...(prInfo[k] || {}) })) };
   });
   const health = { netFailed: !!prInfo._netFailed, netReason: prInfo._netReason || "", files: files.length, parsed: parsedOk, ok: files.length < 3 || parsedOk / files.length >= 0.5 };

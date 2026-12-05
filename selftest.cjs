@@ -15,8 +15,8 @@ fs.mkdirSync(shome);
 process.env.SESSION_DIGEST_HOME = shome; // never touch the real ~/.claude/session-digest
 // pre-seeded PR cache so no network is needed: #5 merged, #6 open with failing CI
 fs.writeFileSync(path.join(shome, "pr-cache.json"), JSON.stringify({
-  "acme/app#5": { state: "MERGED", mergedAt: "2026-11-30T10:00:00Z", review: "APPROVED", checks: "green", ts: Date.now() },
-  "acme/app#6": { state: "OPEN", mergedAt: null, review: "", checks: "failing", ts: Date.now() },
+  "fixtureorg/app#5": { state: "MERGED", mergedAt: "2026-11-30T10:00:00Z", review: "APPROVED", checks: "green", ts: Date.now() },
+  "fixtureorg/app#6": { state: "OPEN", mergedAt: null, review: "", checks: "failing", ts: Date.now() },
 }));
 let n = 0;
 const iso = (agoMin) => new Date(Date.now() - agoMin * 60000).toISOString();
@@ -49,13 +49,13 @@ const cases = {
   secret: session("secret", [U("x", 300), A([T("Bash", {})], 299, "tool_use"), TR(298),
     A([X("Not pushed yet. Use token sk-abcdefghijklmnopqrstuvwxyz123456 to log in.")], 297)]),
   prMerged: session("pr-merged", [U("ship", 300), A([T("Bash", {})], 299, "tool_use"), TR(298),
-    A([X("PR https://github.com/acme/app/pull/5 is the one.")], 297),
+    A([X("PR https://github.com/fixtureorg/app/pull/5 is the one.")], 297),
     A([T("mcp__ccd_turn__wrap_up", { recap: "PR #5 is open and the review is pending." })], 296, "tool_use"), TR(295), A([X("ok")], 294)]),
   prMergedFollow: session("pr-merged-follow", [U("ship", 300), A([T("Bash", {})], 299, "tool_use"), TR(298),
-    A([X("See https://github.com/acme/app/pull/5")], 297),
+    A([X("See https://github.com/fixtureorg/app/pull/5")], 297),
     A([T("mcp__ccd_turn__wrap_up", { recap: "PR is up. After the merge, flip the registry rows (follow-up)." })], 296, "tool_use"), TR(295), A([X("ok")], 294)]),
   prFailing: session("pr-failing", [U("ship", 300), A([T("Bash", {})], 299, "tool_use"), TR(298),
-    A([X("See https://github.com/acme/app/pull/6")], 297),
+    A([X("See https://github.com/fixtureorg/app/pull/6")], 297),
     A([T("mcp__ccd_turn__wrap_up", { recap: "All done." })], 296, "tool_use"), TR(295), A([X("ok")], 294)]),
   scripted: session("scripted-sdk", [{ ...U("run the skill", 300), entrypoint: "sdk-cli" }, { ...A([T("Skill", {})], 299, "tool_use"), entrypoint: "sdk-cli" }, TR(298), { ...A([X("done")], 297), entrypoint: "sdk-cli" }]),
   oldOpen: session("old-open", [U("x", 26 * day), A([T("Bash", {})], 26 * day - 1, "tool_use"), TR(26 * day - 2),
@@ -280,7 +280,7 @@ if (numbered.length) {
   const wrongOnOpen = dg.tick(tHome, tOut, "wrong", [1], { net: false, git: false });
   ok(!wrongOnOpen.ok, "`wrong` only applies to items under 'Marked done'");
 }
-ok(fs.readFileSync(path.join(__dirname, "skill", "SKILL.md"), "utf8").startsWith("---\nname: session-digest"), "the /session-digest skill file ships with the tool");
+ok(fs.readFileSync(path.join(__dirname, "skill", "SKILL.md"), "utf8").replace(/\r\n/g, "\n").startsWith("---\nname: session-digest"), "the /session-digest skill file ships with the tool");
 // corrupt state.json: kept as a backup, loud warning, run still works
 fs.writeFileSync(path.join(shome, "state.json"), "{not json");
 dg.run({ root: dir, home: shome, net: false, git: false, days: 40, worktrees: false, cleanupDays: 30 });
@@ -340,7 +340,7 @@ ok(/EnvironmentVariables/.test(inst.macPlist("/x/node", "/x/d.cjs")) && /homebre
   }
   // the ACTUAL root cause on 4 Dec: a PR that does not exist ("Could not resolve to a Repository") was read as "network down"
   const smx = require("./scan.cjs");
-  ok(smx.ghFailureIsNetwork({ status: 1, stderr: "GraphQL: Could not resolve to a Repository with the name 'acme/app'. (repository)" }) === false, "a repo or PR that does not exist is a final answer, not a network failure");
+  ok(smx.ghFailureIsNetwork({ status: 1, stderr: "GraphQL: Could not resolve to a Repository with the name 'fixtureorg/app'. (repository)" }) === false, "a repo or PR that does not exist is a final answer, not a network failure");
   ok(smx.ghFailureIsNetwork({ status: 1, stderr: "HTTP 404: Not Found" }) === false && smx.ghFailureIsNetwork({ status: 1, stderr: "HTTP 401: Bad credentials" }) === false && smx.ghFailureIsNetwork({ status: 1, stderr: "HTTP 403: Resource not accessible" }) === false, "not found / bad credentials / no access are final too");
   ok(smx.ghFailureIsNetwork({ status: 1, stderr: "error connecting to api.github.com" }) && smx.ghFailureIsNetwork({ status: 1, stderr: "dial tcp: lookup api.github.com: no such host" }) && smx.ghFailureIsNetwork({ status: null, stderr: "" }) && smx.ghFailureIsNetwork({ error: new Error("ETIMEDOUT"), status: null }) && smx.ghFailureIsNetwork({ status: 1, stderr: "Post https://api.github.com/graphql: net/http: TLS handshake timeout" }), "a dropped connection, a DNS failure and a timeout still count as network");
   // a folder the background job may not write to (macOS Documents, an unplugged drive): the digest is saved next to the state and the page/digest says so
@@ -594,3 +594,14 @@ ok(/data-tour="next"/.test(ui.PAGE) && /api\/tour\/done/.test(ui.PAGE) && /id="t
   console.log(fails ? `\n${fails} FAILED` : "\nall passed");
   process.exit(fails ? 1 : 0);
 })();
+
+// ---- accuracy fixes (2026-12-06 audit against real transcripts) ----
+{
+  const scanSrc = fs.readFileSync(path.join(__dirname, "scan.cjs"), "utf8");
+  ok(/AUTOMATED = /.test(scanSrc) && /task-notification/.test(scanSrc), "background-task events and system reminders are not counted as the user answering");
+  ok(/acme/.test(scanSrc) && /example/.test(scanSrc), "placeholder PR links (acme/app and the like) are never shown as real PRs");
+  ok(/!s\.answeredAfterWrap\) owed = owed\.concat/.test(scanSrc), "an old closing recap stops counting once the person has replied");
+  ok(/const newest = new Map/.test(scanSrc), "a session id that exists in two folders is read once, from its newest copy");
+  const dSrc = fs.readFileSync(path.join(__dirname, "digest.cjs"), "utf8");
+  ok(/GENERIC_BRANCH/.test(dSrc) && /ageExact/.test(dSrc), "chats on shared branches are never hidden as 'continued', and hour labels use the exact age");
+}

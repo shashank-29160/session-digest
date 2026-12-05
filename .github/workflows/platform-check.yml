@@ -11,6 +11,7 @@ jobs:
       matrix:
         os: [macos-latest, macos-13, ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -40,8 +41,11 @@ jobs:
           node "$HOME/.claude/session-digest/bin/digest.cjs" review
           node "$HOME/.claude/session-digest/bin/digest.cjs" stats
           if [ "$RUNNER_OS" != "Windows" ]; then digest status; fi
-          node "$HOME/.claude/session-digest/bin/digest.cjs" ui --no-open --no-refresh > ui.out 2>&1 || true
+          node "$HOME/.claude/session-digest/bin/digest.cjs" ui --no-open --no-refresh > ui.out 2>&1 &
+          UIPID=$!
+          sleep 6
           cat ui.out
           grep -q "127.0.0.1" ui.out
+          kill $UIPID || true
           node install.cjs --remove
           ls -la "$HOME/Library/LaunchAgents" || true

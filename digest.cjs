@@ -332,9 +332,10 @@ function run(opt) {
   const FIRM = new Set(["ask", "unanswered", "interrupted", "step", "git", "flagged", "pr-hot", "pr-merged"]);
   const isFirm = (e) => e.items.some((i) => FIRM.has(i.kind));
   // 3. probably continued: a newer FINISHED session on the same folder + branch
+  const GENERIC_BRANCH = /^(?:HEAD|main|master|develop|staging|production|main-skill-backup)$/;
   const contBy = new Map();
   for (const e of open) {
-    if (!e.branch || !e.cwd) continue;
+    if (!e.branch || !e.cwd || GENERIC_BRANCH.test(e.branch)) continue; // on a shared branch (HEAD, main...) unrelated chats match, so nothing is hidden as 'continued'
     const newer = out.find((y) => y.id !== e.id && y.state === "done" && y.cwd === e.cwd && y.branch === e.branch && Date.parse(y.lastTs) > Date.parse(e.lastTs));
     if (newer && !isFirm(e)) contBy.set(e.id, newer);
   }
@@ -362,7 +363,7 @@ function run(opt) {
   }
 
   // ---- plain-language presentation: every item = a short reason chip + one quote; the chat name always comes first ----
-  const ago = (d) => (d < 1 / 24 ? "just now" : d < 1 ? `${Math.max(1, Math.round(d * 24))} h ago` : d < 2 ? "yesterday" : `${Math.floor(d)} days ago`);
+  const ago = (d, exact) => ((d = exact !== undefined ? exact : d), d < 1 / 24 ? "just now" : d < 1 ? `${Math.max(1, Math.round(d * 24))} h ago` : d < 2 ? "yesterday" : `${Math.floor(d)} days ago`);
   const LABEL = { ask: ["Waiting on you", "urgent"], unanswered: ["No reply yet", "urgent"], interrupted: ["Stopped mid-work", "work"], step: ["Unfinished step", "work"], owed: ["Left to do", "work"], "pr-hot": ["PR needs action", "urgent"], "pr-open": ["PR open", "info"], "pr-merged": ["PR merged, follow-up due", "urgent"], "pr-note": ["PR mentioned", "info"], git: ["Unsaved work", "work"], flagged: ["You flagged this", "urgent"] };
   const present = (i) => {
     const [label, tone] = LABEL[i.kind] || ["Open", "work"];
@@ -391,12 +392,12 @@ function run(opt) {
   if (firmSorted.length) {
     L.push(`## Needs you (${firm.length})`);
     for (const x of firmSorted) {
-      L.push(`\n### ${x.title} · ${ago(x.ageDays)}`);
+      L.push(`\n### ${x.title} · ${ago(x.ageDays, x.ageExact)}`);
       const its = [];
       for (const i of x.items) { const p = present(i); L.push(`- [ ] **${p.label}** — ${p.quote} <!--id:${i.id}-->`); its.push(p); }
       if (x.also.length) L.push(`  _Also raised in: ${[...new Set(x.also)].slice(0, 3).join("; ")}_`);
       const n = notes.get(x.id);
-      const entry = { sid: x.id.slice(0, 8), title: x.title, ago: ago(x.ageDays), branch: x.branch || "", cwd: x.cwd || "", also: [...new Set(x.also)].slice(0, 3), ctx: kfmt(x.ctxTokens), items: its };
+      const entry = { sid: x.id.slice(0, 8), title: x.title, ago: ago(x.ageDays, x.ageExact), branch: x.branch || "", cwd: x.cwd || "", also: [...new Set(x.also)].slice(0, 3), ctx: kfmt(x.ctxTokens), items: its };
       if (n) { L.push(`- Old or large chat. Start a new chat from this note (about ${n.tokens} tokens): \`${n.file}\``); entry.note = { file: n.file, tokens: n.tokens }; entry.restartPrompt = `Read ${n.file}, check the current state of the open items first (the note may be out of date), then continue with the open ones.`; }
       else { entry.resume = `cd "${x.cwd}" && claude --resume ${x.id}`; L.push(`- Continue it: \`${entry.resume}\` (re-reads about ${entry.ctx} tokens)`); }
       needs.push(entry);
@@ -405,7 +406,7 @@ function run(opt) {
   const maybeList = [];
   if (maybe.length) {
     L.push("\n## Maybe open (guessed from wording only; tick to hide)");
-    for (const x of maybe) { L.push(`- [ ] **${x.title}** · ${ago(x.ageDays)} — ${x.items[0].text}${x.also.length ? ` _(also raised in: ${[...new Set(x.also)].slice(0, 2).join("; ")})_` : ""} <!--id:${x.items[0].id}-->`); maybeList.push({ id: x.items[0].id, sid: x.id.slice(0, 8), title: x.title, ago: ago(x.ageDays), quote: x.items[0].text }); }
+    for (const x of maybe) { L.push(`- [ ] **${x.title}** · ${ago(x.ageDays, x.ageExact)} — ${x.items[0].text}${x.also.length ? ` _(also raised in: ${[...new Set(x.also)].slice(0, 2).join("; ")})_` : ""} <!--id:${x.items[0].id}-->`); maybeList.push({ id: x.items[0].id, sid: x.id.slice(0, 8), title: x.title, ago: ago(x.ageDays, x.ageExact), quote: x.items[0].text }); }
   }
   const contList = continued.map((x) => ({ sid: x.id.slice(0, 8), title: x.title, into: contBy.get(x.id).title }));
   if (continued.length) {
@@ -419,8 +420,8 @@ function run(opt) {
       const n = notes.get(x.id);
       const adv = x.state === "done" ? "Finished. Safe to archive." : n ? `Start a new chat from the short note (about ${n.tokens} tokens).` : "Start a new chat instead of resuming (resuming re-reads about " + kfmt(x.ctxTokens) + " tokens).";
       const warn = x.vanishing ? " The transcript will be deleted soon." : "";
-      L.push(`- **${x.title}** · ${ago(x.ageDays)} — ${adv}${warn}`);
-      oldList.push({ title: x.title, ago: ago(x.ageDays), advice: adv + warn });
+      L.push(`- **${x.title}** · ${ago(x.ageDays, x.ageExact)} — ${adv}${warn}`);
+      oldList.push({ title: x.title, ago: ago(x.ageDays, x.ageExact), advice: adv + warn });
     }
   }
   const wtSorted = [...wts].sort((a, b) => (canRm(b) - canRm(a)) || (b.safe - a.safe) || ((b.bytes || 0) - (a.bytes || 0)));
@@ -432,21 +433,21 @@ function run(opt) {
     L.push("✅ = nothing uncommitted, every commit already on a remote, no local-only files. Remove them from the page (`node digest.cjs ui`) or with `node digest.cjs worktrees --remove --yes` (only the ✅ ones a chat used; branches are kept). ℹ️ = no Claude chat used it, so it is listed for information only.");
     for (const w of wtSorted) L.push(`- ${canRm(w) ? "✅" : w.safe ? "ℹ️" : "⚠️"} \`${path.basename(w.path)}\` (${w.branch || "?"}) · ${fmtBytes(w.bytes || 0)}${w.sizeApprox ? "+" : ""} · idle ${Math.floor(w.idleDays)} days${w.safe ? "" : " — save first: " + w.reasons.join("; ")}`);
   }
-  const unsavedList = unsaved.slice(0, 10).map(({ x, i }) => ({ title: x.title, ago: ago(x.ageDays), text: i.text }));
+  const unsavedList = unsaved.slice(0, 10).map(({ x, i }) => ({ title: x.title, ago: ago(x.ageDays, x.ageExact), text: i.text }));
   if (unsaved.length) {
     L.push("\n## Unsaved work in finished or unclear chats");
     for (const u of unsavedList) L.push(`- **${u.title}** · ${u.ago} — ${u.text}`);
     if (unsaved.length > 10) L.push(`- +${unsaved.length - 10} more`);
   }
-  const unclearList = unclear.slice(0, 15).map((x) => ({ sid: x.id.slice(0, 8), title: x.title, ago: ago(x.ageDays), quote: sd.clip(x.recap || x.lastText || "", 110) || "no last message" }));
+  const unclearList = unclear.slice(0, 15).map((x) => ({ sid: x.id.slice(0, 8), title: x.title, ago: ago(x.ageDays, x.ageExact), quote: sd.clip(x.recap || x.lastText || "", 110) || "no last message" }));
   if (unclear.length) {
     L.push("\n## Could not tell (no clear ending; shown, not hidden)");
     for (const u of unclearList) L.push(`- **${u.title}** · ${u.ago} — ${u.quote}`);
     if (unclear.length > 15) L.push(`- +${unclear.length - 15} more`);
   }
-  const doneList = done.slice(0, 20).map((x) => ({ id: sha(x.id), title: x.title, ago: ago(x.ageDays), why: x.why || "no leftovers found" }));
+  const doneList = done.slice(0, 20).map((x) => ({ id: sha(x.id), title: x.title, ago: ago(x.ageDays, x.ageExact), why: x.why || "no leftovers found" }));
   L.push("\n## Looks finished (wrong? tick [!])");
-  for (const x of done.slice(0, 20)) L.push(`- [ ] **${x.title}** · ${ago(x.ageDays)} — ${x.why || "no leftovers found"} <!--done:${sha(x.id)}-->`);
+  for (const x of done.slice(0, 20)) L.push(`- [ ] **${x.title}** · ${ago(x.ageDays, x.ageExact)} — ${x.why || "no leftovers found"} <!--done:${sha(x.id)}-->`);
   if (cleared.length) L.push(`\n_${cleared.length} chat(s) fully cleared by your ticks._`);
   const footer = `Last run OK · read ${health.parsed} of ${health.files} transcript files · tokens used: 0.`;
   L.push(`\n---\n${footer}`);
@@ -463,7 +464,7 @@ function run(opt) {
     L[k] = `- [ ] **#${nums.get(key)}** ${m[1]}`;
   }
   for (const e of needs) for (const p of e.items) p.num = nums.get(p.id + "i");
-  const packOf = (x, group, extra) => ({ sid: x.id.slice(0, 8), group, title: x.title, ago: ago(x.ageDays), first: x.first || "", recap: x.recap || "", lastText: x.lastText || "", items: (x.items || []).map((i) => i.text), ...extra });
+  const packOf = (x, group, extra) => ({ sid: x.id.slice(0, 8), group, title: x.title, ago: ago(x.ageDays, x.ageExact), first: x.first || "", recap: x.recap || "", lastText: x.lastText || "", items: (x.items || []).map((i) => i.text), ...extra });
   const pack = [
     ...firm.map((x) => packOf(x, "needs")),
     ...maybe.map((x) => packOf(x, "maybe")),
