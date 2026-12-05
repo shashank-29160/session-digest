@@ -394,7 +394,7 @@ ok(/EnvironmentVariables/.test(inst.macPlist("/x/node", "/x/d.cjs")) && /homebre
   const instN = require("./install.cjs");
   ok(/T10:30:00/.test(instN.winTaskXml("C:\\x.vbs", { time: "10:30" })) && /<integer>10<\/integer><key>Minute<\/key><integer>30/.test(instN.macPlist("/n", "/d.cjs", "10:30")), "the chosen time reaches the Windows task and the macOS job");
   // workspace folder
-  ok(instN.workspaceRoot("C:\\Users\\a\\Main_Skill_File\\.claude\\worktrees\\ticket-1") === "C:\\Users\\a\\Main_Skill_File" && instN.workspaceRoot("/Users/a/proj/.claude/worktrees/x/sub") === "/Users/a/proj" && instN.workspaceRoot("/Users/a/proj") === "/Users/a/proj", "a session in a worktree counts as its project folder (the workspace)");
+  ok(instN.workspaceRoot("C:\\Users\\a\\My_Project\\.claude\\worktrees\\ticket-1") === "C:\\Users\\a\\My_Project" && instN.workspaceRoot("/Users/a/proj/.claude/worktrees/x/sub") === "/Users/a/proj" && instN.workspaceRoot("/Users/a/proj") === "/Users/a/proj", "a session in a worktree counts as its project folder (the workspace)");
   // session-start hook in personal settings
   const sFile = path.join(dir, "settings-test.json");
   fs.writeFileSync(sFile, JSON.stringify({ env: { A: "1" }, hooks: { SessionStart: [{ hooks: [{ type: "command", command: "echo mine" }] }], Stop: [{ hooks: [{ type: "command", command: "echo stop" }] }] } }, null, 2));
