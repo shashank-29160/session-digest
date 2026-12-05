@@ -10,6 +10,8 @@ Session Digest looks through your earlier Claude chats and tells you, in plain w
 
 Type **`digest`** in a terminal. In any Claude chat type **`/session-digest`** (works in every chat). Or run the command from inside the chat with the exclamation mark: **`! digest`**. (If you installed an older version, run `node install.cjs --apply` again so the chat can find the command.) It refreshes the digest and opens the page in your browser, from any folder. On Windows you can also use the **Session Digest** item in the Start menu; on a Mac, Spotlight → **Session Digest**. If `digest` is not found, open a **new** terminal window (details in [Everyday use](#3-everyday-use)).
 
+How accurate it is, what was checked and what is still imperfect: [`ACCURACY.md`](ACCURACY.md).
+
 A longer illustrated guide is in [`docs/Session-Digest-Guide.pdf`](docs/Session-Digest-Guide.pdf).
 
 
