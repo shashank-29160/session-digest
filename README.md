@@ -6,7 +6,6 @@ Session Digest looks through your earlier Claude chats and tells you, in plain w
 - **Works on Windows and macOS.** Windows is tested end to end. macOS is written but **not yet tested on a real Mac** (see [Mac notes](#mac-notes)).
 - **No admin rights, no dependencies.** Plain Node.js scripts, nothing to `npm install`.
 
-A longer illustrated guide is in [`docs/Session-Digest-Guide.pdf`](docs/Session-Digest-Guide.pdf).
 
 ---
 
@@ -209,4 +208,3 @@ The macOS part is written to the platform's rules but has **not been run on a re
 | `selftest.cjs` | Automatic self-check. |
 | `skill/SKILL.md` | The `/session-digest` chat skill. |
 | `HANDBOOK.md` | The full rulebook, copied next to your digests at install. |
-| `docs/Session-Digest-Guide.pdf` | Illustrated guide. |
