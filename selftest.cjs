@@ -328,15 +328,24 @@ ok(/EnvironmentVariables/.test(inst.macPlist("/x/node", "/x/d.cjs")) && /homebre
   const slot9 = dayAt(4, 9, 0), t930 = dayAt(4, 9, 30);
   ok(!dg.isDue({ lastRunAt: dayAt(4, 9, 15), needsNet: true, netSlot: slot9, netRetries: dg.MAX_NET_RETRIES }, t930, [[9, 0]], false), "a permanently failing PR check stops triggering runs after the retry limit");
   ok(dg.isDue({ lastRunAt: dayAt(4, 9, 15), needsNet: true, netSlot: slot9, netRetries: 1 }, t930, [[9, 0]], false) && dg.isDue({ lastRunAt: dayAt(4, 9, 15), needsNet: true, netSlot: dayAt(3, 9, 0), netRetries: 9 }, t930, [[9, 0]], false), "a real network drop still gets its quiet retries, and a new slot starts the count again");
-  // simulate the whole day: every 15 minutes a trigger, the PR check always fails; count the runs
+  // simulate the whole day: a trigger every 5 minutes, the PR check always fails; count the runs
   {
     let st = { lastRunAt: 0 }, runs = 0;
-    for (let t = dayAt(4, 9, 0); t <= dayAt(4, 23, 45); t += 15 * 60000) {
+    for (let t = dayAt(4, 9, 0); t <= dayAt(4, 23, 45); t += 5 * 60000) {
       if (!dg.isDue(st, t, [[9, 0]], false)) continue;
       runs++; const slot = dg.latestSlot(t, [[9, 0]], false);
       st.netRetries = st.netSlot === slot ? (st.netRetries || 0) + 1 : 0; st.netSlot = slot; st.lastRunAt = t; st.needsNet = true;
     }
     ok(runs === 1 + dg.MAX_NET_RETRIES, "all day with a permanently failing check: " + runs + " runs from 09:00 to midnight (before the fix: one every 15 min), i.e. the first plus the quiet retries only");
+  }
+  // a time chosen at 18:24 for 18:26 with a trigger every 5 minutes: told within 5 minutes, exactly once, never again
+  {
+    const cfgAt = dayAt(4, 18, 24), settings = { times: ["18:26"], notify: "always", weekdays: false };
+    const stN = { lastRunAt: dayAt(4, 18, 24), notifiedSlot: 0 }; let told = [];
+    for (let t = dayAt(4, 18, 25); t <= dayAt(4, 23, 55); t += 5 * 60000) {
+      if (dg.notifyDue(stN, t, settings, cfgAt)) { told.push(t); stN.notifiedSlot = dg.latestSlot(t, [[18, 26]], false); stN.lastRunAt = t; }
+    }
+    ok(told.length === 1 && told[0] - dayAt(4, 18, 26) < 5 * 60000, "a time set at 18:24 for 18:26 is announced once, within 5 minutes (" + (told[0] ? Math.round((told[0] - dayAt(4, 18, 26)) / 60000) : "never") + " min late), then never again that day");
   }
   // the ACTUAL root cause on 4 Dec: a PR that does not exist ("Could not resolve to a Repository") was read as "network down"
   const smx = require("./scan.cjs");

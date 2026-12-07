@@ -240,8 +240,17 @@ function notify(title, msg) {
         const r2 = spawnSync(tn.stdout.trim(), ["-title", String(title), "-message", clean, "-execute", `"${process.execPath}" "${fs.existsSync(installed) ? installed : __filename}" ui`], { timeout: 8000 });
         if (r2.status === 0) return { ok: true, channel: "macOS Notification Center (click opens the page)" };
       }
-      const r = spawnSync("osascript", ["-e", `display notification "${clean.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}" with title "${String(title).replace(/"/g, '\\"')}"`], { timeout: 8000 });
-      return { ok: r.status === 0, channel: "macOS Notification Center" };
+      // No terminal-notifier: a notification posted by osascript belongs to Script Editor and a click on it cannot open our page (clicking "Show" only opens Script Editor).
+      // So show a small dialog with an "Open page" button instead: it needs nothing installed, and the button runs the page command here.
+      const esc = (t) => String(t).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+      const r = spawnSync("osascript", ["-e", `display dialog "${esc(clean)}" with title "${esc(title)}" buttons {"Later", "Open page"} default button "Open page" cancel button "Later" with icon note giving up after 120`], { timeout: 130000, encoding: "utf8" });
+      if (r.status === 0 && /button returned:Open page/.test(String(r.stdout))) {
+        const installed = path.join(sd.SD_HOME, "bin", "digest.cjs");
+        spawnSync(process.execPath, [fs.existsSync(installed) ? installed : __filename, "ui", "--detach"], { timeout: 20000, stdio: "ignore" });
+      }
+      // "Later" (the cancel button) makes osascript exit 1 with "User canceled": that is a shown notification, not a failure
+      const shown = r.status === 0 || /User canceled|-128/.test(String(r.stderr || ""));
+      return { ok: shown, channel: "macOS dialog (the Open page button opens the page)" };
     }
     if (process.platform === "win32") {
       const env = { ...process.env, SD_TITLE: String(title), SD_MSG: clean, SD_TAG: tag, SD_OPEN_CMD: prepareOpenHandler() }; // text via env vars: no quoting, paths survive
@@ -321,7 +330,7 @@ function run(opt) {
   if (!state.metrics || typeof state.metrics !== "object") state.metrics = { runs: 0, shown: 0, done: 0, dismissed: 0, flagged: 0 };
   const now = Date.now();
   const owed = () => !!opt.notify && notifyDue(state, now, readSettings(home), (readJson(path.join(home, "config.json"), {}) || {}).changedAt);
-  // a notification that could not be shown earlier is retried at every trigger (every 30 min) for up to 24 h, due or not
+  // a notification that could not be shown earlier is retried at every trigger (every 5 min) for up to 24 h, due or not
   // (at most 4 attempts: a notification the system reports as failed but did show must not repeat all day)
   if (opt.notify && state.notifyPending) {
     if (now - state.notifyPending.since > 24 * 3600000 || (state.notifyPending.tries || 0) >= 4) { delete state.notifyPending; try { sd.writeAtomic(stateFile, JSON.stringify(state)); } catch { /* dropped again next time */ } }

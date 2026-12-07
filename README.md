@@ -75,7 +75,7 @@ Default digest folder: a `Session Digest` folder inside the workspace you last u
 | Item | Windows | macOS |
 | --- | --- | --- |
 | Program copy | `%USERPROFILE%\.claude\session-digest\bin` | `~/.claude/session-digest/bin` |
-| Scheduled job | Task Scheduler task `ClaudeSessionDigest`, current user, runs hidden: every 30 minutes, at logon and when a network connects | LaunchAgent `com.amber.session-digest`: every 15 minutes and at login |
+| Scheduled job | Task Scheduler task `ClaudeSessionDigest`, current user, runs hidden: every 5 minutes, at logon and when a network connects | LaunchAgent `com.amber.session-digest`: every 5 minutes and at login |
 | Chat command | `/session-digest` skill in `~/.claude/skills/session-digest` (works in every Claude session) | same |
 | One-word command | `digest` (a small file in `%LOCALAPPDATA%\Microsoft\WindowsApps`, already on your PATH) | `digest` in `~/.local/bin` (add that folder to your PATH if it is not there) |
 | One-click entry | "Session Digest" in the Start menu, and clicking the notification opens the page | "Session Digest" app in `~/Applications` (type its name in Spotlight) |
@@ -258,7 +258,7 @@ From the terminal: `digest review` (shows the cost, sends nothing), `digest revi
 
 The macOS part is written to the platform's rules but has **not been run on a real Mac yet**. Please report what you see.
 
-- **Popups** come from `osascript` and show as **Script Editor**. If none appear: System Settings → Notifications → Script Editor → Allow. A click on the popup opens the page only if `terminal-notifier` is installed (`brew install terminal-notifier`); otherwise use Spotlight → **Session Digest** or type `digest`.
+- **Popups on a Mac** are a small dialog with an **Open page** button (it needs nothing installed; it disappears by itself after 2 minutes, press **Later** to dismiss it). If you install `terminal-notifier` (`brew install terminal-notifier`) you get a normal notification instead, and clicking it opens the page.
 - **Folders:** macOS can block background jobs from writing to Documents, Desktop and Downloads. If the daily digest does not appear, install with `node install.cjs --apply --folder ~/SessionDigest`. If it cannot write, it saves the digest in `~/.claude/session-digest` and says so in the page.
 - The schedule is a LaunchAgent (`~/Library/LaunchAgents/com.amber.session-digest.plist`).
 
