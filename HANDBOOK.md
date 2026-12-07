@@ -84,7 +84,8 @@ No restart is needed; the schedule reads the new rules at its next check. At ins
 | --- | --- |
 | Too many popups | `node digest.cjs status` shows the rules and the last receipts. Set `--notify needs` or `--notify off`. (A bug that fired a popup every 15 minutes was fixed on 4 Dec 2026: one per chosen time, always.) |
 | No popup at all | `node digest.cjs settings --test`. Windows: Settings > System > Notifications, and turn off Focus assist; Mac: System Settings > Notifications. Your digest is still written either way |
-| Mac: no popup | System Settings > Notifications > **Script Editor** > Allow (the plain Mac notification is sent through it), and check Focus is off. Then `node digest.cjs settings --test` |
+| Mac: no popup | The popup is a small dialog with an **Open page** button. If you see nothing, allow **Script Editor** in System Settings > Notifications and check Focus is off. Then `node digest.cjs settings --test` |
+| Mac: clicking the popup did not open the page | Older versions sent a plain notification that Mac ties to Script Editor, so a click could not open the page. Update, run `node install.cjs --apply`, then `node digest.cjs settings --test`: you should get a dialog, and **Open page** opens the page. Or type `digest` in a terminal / open the "Session Digest" app from Spotlight |
 | Mac: the daily digest never appears in the folder | macOS can refuse a background job access to Documents, Desktop and Downloads. The digest is then saved in `~/.claude/session-digest` and the page says so. Pick a folder outside those three: `node install.cjs --apply --folder ~/SessionDigest` |
 | Click opens nothing | Use Start menu / Spotlight > Session Digest, or `node digest.cjs ui`. Mac: a plain notification cannot be clicked unless `terminal-notifier` is installed (`brew install terminal-notifier`) |
 | "A newer version is available" | Run `node install.cjs --apply` from the source folder again. Your rules and ticks are kept |

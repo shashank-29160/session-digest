@@ -245,6 +245,7 @@ From the terminal: `digest review` (shows the cost, sends nothing), `digest revi
 | Problem | Fix |
 | --- | --- |
 | No notification appears | Run `digest settings --test`. Windows: check Settings → System → Notifications allows "Session Digest" and Focus assist is off. Mac: see [Mac notes](#mac-notes). |
+| Mac: clicking the popup did not open the page | Older versions could not do this (a plain Mac notification belongs to Script Editor). Update, run `node install.cjs --apply`, then `node digest.cjs settings --test`: the popup is now a dialog and its **Open page** button opens the page. Until then, type `digest` in a terminal or open the "Session Digest" app from Spotlight. |
 | Same popup keeps coming back | Fixed in this version (one per chosen time). Update and run `node install.cjs --apply`. |
 | `digest` is not recognised | Open a **new** terminal window. Or use the long form in [Everyday use](#3-everyday-use). On a Mac add `~/.local/bin` to your PATH. |
 | "claude is installed but not signed in" | Run `claude auth login` once. |
