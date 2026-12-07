@@ -37,7 +37,7 @@ function winTaskXml(vbs, { events = true, time = "09:00" } = {}) {
 <Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo><Description>Daily digest of what your Claude sessions left open (local, read-only, zero tokens)</Description></RegistrationInfo>
   <Triggers>
-    <CalendarTrigger><Repetition><Interval>PT30M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition><StartBoundary>2026-01-01T${th}:${tm}:00</StartBoundary><ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay></CalendarTrigger>
+    <CalendarTrigger><Repetition><Interval>PT5M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition><StartBoundary>2026-01-01T${th}:${tm}:00</StartBoundary><ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay></CalendarTrigger>
     <LogonTrigger><Enabled>true</Enabled><UserId>${esc(winUser())}</UserId></LogonTrigger>
 ${events ? `<EventTrigger><Enabled>true</Enabled><Subscription>&lt;QueryList&gt;&lt;Query Id="0" Path="Microsoft-Windows-NetworkProfile/Operational"&gt;&lt;Select Path="Microsoft-Windows-NetworkProfile/Operational"&gt;*[System[Provider[@Name='Microsoft-Windows-NetworkProfile'] and EventID=10000]]&lt;/Select&gt;&lt;/Query&gt;&lt;/QueryList&gt;</Subscription></EventTrigger>` : ""}
   </Triggers>
@@ -63,7 +63,7 @@ function macPlist(node, script, time = "09:00") {
   <key>Label</key><string>${LABEL}</string>
   <key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string><string>N='${esc(node).replace(/'/g, "'\\''")}'; [ -x "$N" ] || N=node; exec "$N" '${esc(script).replace(/'/g, "'\\''")}' run --if-due --notify</string></array>
   <key>StartCalendarInterval</key><dict><key>Hour</key><integer>${th}</integer><key>Minute</key><integer>${tm}</integer></dict>
-  <key>StartInterval</key><integer>900</integer>
+  <key>StartInterval</key><integer>300</integer>
   <key>EnvironmentVariables</key><dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
   <key>RunAtLoad</key><true/>
   <key>StandardErrorPath</key><string>${esc(path.join(HOME, "launchd.err"))}</string>
@@ -263,10 +263,10 @@ function main() {
       let r = spawnSync("schtasks", ["/Create", "/TN", TASK, "/XML", xml, "/F"], { encoding: "utf8" });
       if (r.status !== 0) {
         // the network-connect trigger reads a system event log, which some Windows setups only allow admins to do: retry without it
-        // (the 30-minute timer and logon trigger still catch up after any gap, just up to 30 min after reconnecting)
+        // (the 5-minute timer and logon trigger still catch up after any gap, just up to 5 min after reconnecting)
         fs.writeFileSync(xml, "﻿" + winTaskXml(d.vbsPath, { events: false, time: when }), "utf16le");
         r = spawnSync("schtasks", ["/Create", "/TN", TASK, "/XML", xml, "/F"], { encoding: "utf8" });
-        if (r.status === 0) console.log("Note: installed without the 'network connected' trigger (needs admin here); it catches up within 30 minutes of reconnecting instead.");
+        if (r.status === 0) console.log("Note: installed without the 'network connected' trigger (needs admin here); it catches up within 5 minutes of reconnecting instead.");
       }
       console.log((r.stdout || "") + (r.stderr || ""));
       // one-click entry: a "Session Digest" item in the Start menu (type its name in Start) that opens the page; the notification click uses the same launcher
