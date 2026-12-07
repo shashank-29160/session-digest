@@ -196,6 +196,9 @@ h2[id]{scroll-margin-top:56px}
 .smodal .pop{position:relative;width:min(720px,100%);max-height:calc(100vh - 32px);overflow:auto;overscroll-behavior:contain;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px 26px 20px;box-shadow:0 18px 50px rgba(0,0,0,.2)}
 .pop .xbtn{position:absolute;top:10px;right:12px;font-size:22px;line-height:1;padding:2px 10px;min-height:0;color:var(--mute)}
 body.lock{overflow:hidden}
+.rangebar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:6px 0 2px}
+.rangebar select{font:inherit;font-size:14px;padding:6px 30px 6px 10px;border:1.5px solid var(--accent);border-radius:9px;background:var(--card);color:var(--ink)}
+.rangebar .rg{font-size:14px;color:var(--mute)}.rangebar .rg b{color:var(--accent);font-size:16px}
 .pop .ph1{padding-right:34px;display:flex;align-items:baseline;justify-content:space-between;gap:14px;flex-wrap:wrap}
 .pop .ph1 b{font-size:20px;letter-spacing:-.01em}
 .pop .ph1 .pv{font-size:34px;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums;color:var(--accent)}
@@ -304,10 +307,27 @@ function spark(series,key,big,fmt){
   if(big)pts.forEach(function(q,i){svg+='<circle class="spk-dot" cx="'+q[0].toFixed(1)+'" cy="'+q[1].toFixed(1)+'" r="'+(i===n-1?5:3)+'"><title>'+esc(fmtDate(series[i].at)+': '+fmt(series[i][key]||0))+'</title></circle>';});
   return svg+'</svg>';
 }
-var statPops={};
+var statPops={}, statRange=30, statKey=null;
+function statWindow(series,key,days){
+  var cutoff=Date.now()-days*86400000, before=[], inw=[];
+  series.forEach(function(p){(p.at<cutoff?before:inw).push(p);});
+  var pts=[], base=before.length?before[before.length-1]:null;
+  if(base){var b0={at:cutoff};b0[key]=base[key]||0;pts.push(b0);}
+  pts=pts.concat(inw);
+  var first=base?(base[key]||0):(inw.length?(inw[0][key]||0):0), last=pts.length?(pts[pts.length-1][key]||0):0;
+  return {series:pts,gain:Math.max(0,last-first)};
+}
 function statTile(title,value,sub,key,fmt,note,longSub){
   var s=(analytics&&analytics.series)||[];
-  statPops[key]='<button class="xbtn" data-xclose="1" aria-label="Close">&times;</button><div class="ph1"><b>'+esc(title)+'</b><span class="pv">'+esc(value)+'</span></div><div class="psub">'+esc(longSub||'')+'</div><div class="psub">'+sub+'</div>'+spark(s,key,true,fmt)+((s.length<2||!s.some(function(p){return (p[key]||0)>0;}))?'<div class="empty">Nothing counted yet. This graph fills in as you use Session Digest; each dot is one digest run or action.</div>':'<div class="empty">Each dot is one digest run or action. Hover a dot for its value.</div>')+'<div class="ph"><b>How this is counted:</b> '+esc(note)+'</div>'+((analytics&&analytics.since)?'<div class="ph">Graphs start '+esc(fmtDate(analytics.since))+' and fill in as you use the tool. Numbers are counted once, at the moment the thing happens; nothing is guessed except where it says estimate.</div>':'');
+  statPops[key]=function(range){
+    var all=(analytics&&analytics.series)||[], w=statWindow(all,key,range), sr=w.series;
+    var opts=[7,15,30,90].map(function(d){return '<option value="'+d+'"'+(d===range?' selected':'')+'>Last '+d+' days</option>';}).join('');
+    var empty=!sr.some(function(p){return (p[key]||0)>0;});
+    return '<button class="xbtn" data-xclose="1" aria-label="Close">&times;</button><div class="ph1"><b>'+esc(title)+'</b><span class="pv">'+esc(value)+'</span></div><div class="psub">'+esc(longSub||'')+'</div><div class="psub">'+sub+'</div>'+
+      '<div class="rangebar"><label>Show <select id="statrange" aria-label="Time range">'+opts+'</select></label><span class="rg"><b>'+(w.gain>0?'+':'')+esc(fmt(w.gain))+'</b> in the last '+range+' days</span></div>'+
+      spark(sr,key,true,fmt)+(empty?'<div class="empty">Nothing counted in this period yet. The graph fills in as you use Session Digest; each dot is one day.</div>':'<div class="empty">Each dot is one day. Hover a dot for its value.</div>')+
+      '<div class="ph"><b>How this is counted:</b> '+esc(note)+'</div><div class="ph">The big number is the total so far and is never trimmed. The graph keeps the last '+((analytics&&analytics.historyDays)||90)+' days, one point per day; older points are dropped.'+((analytics&&analytics.since)?' Tracking started '+esc(fmtDate(analytics.since))+'.':'')+'</div>';
+  };
   return '<button type="button" class="stat" data-stat="'+key+'" aria-haspopup="dialog"><span class="tn">'+esc(value)+'</span><span class="tl">'+esc(title)+'</span><span class="go" aria-hidden="true">&rsaquo;</span></button>';
 }
 function statsSection(){
@@ -319,9 +339,10 @@ function statsSection(){
   return h+'</div>';
 }
 var statOpen=false;
+function statRedraw(){var p=document.getElementById('statpop');if(!p||!statKey||!statPops[statKey])return;var y=p.scrollTop;p.innerHTML=statPops[statKey](statRange);p.scrollTop=y;var sel=document.getElementById('statrange');if(sel)sel.focus();}
 function statClose(){var m=document.getElementById('statmodal');if(m)m.className='smodal';document.body.classList.remove('lock');statOpen=false;}
 function statShow(key){if(!statPops[key])return;var m=document.getElementById('statmodal');if(!m){m=document.createElement('div');m.id='statmodal';m.setAttribute('role','dialog');m.setAttribute('aria-modal','true');m.innerHTML='<div class="pop" id="statpop"></div>';document.body.appendChild(m);}
-  document.getElementById('statpop').innerHTML=statPops[key];m.className='smodal on';document.body.classList.add('lock');statOpen=true;document.getElementById('statpop').scrollTop=0;}
+  statKey=key;document.getElementById('statpop').innerHTML=statPops[key](statRange);m.className='smodal on';document.body.classList.add('lock');statOpen=true;document.getElementById('statpop').scrollTop=0;}
 function fmtB0(b){return b>0?fmtB(b):'0 MB';}
 function fold(key,title,n,hint,inner,openDefault){
   if(!n)return '';
@@ -488,6 +509,7 @@ function startPoll(){
 }
 function apply(r){var firstLoad=!data;syncForm();data=r.data;if(r.tourDone===false)tourDone=false;settings=r.settings||settings;analytics=r.analytics||analytics;(function(t){Object.keys(t||{}).forEach(function(k){if(!(chatJob[k]&&chatJob[k].state==='running'))chatThreads[k]=t[k];});})(r.threads);ticked=r.ticked||{};reviews=r.reviews||{};review=r.review||{state:'idle'};render();showErr('');if(review.state==='running')startPoll();if(firstLoad&&!tourDone&&tourStep<0){tourDone=true;api('/api/tour/done',{}).catch(function(){});setTimeout(tourStart,400);}}
 function load(){return api('/api/data').then(apply).catch(function(e){showErr('Could not load the digest: '+e.message);});}
+document.addEventListener('change',function(e){if(e.target&&e.target.id==='statrange'){statRange=parseInt(e.target.value,10)||30;statRedraw();}});
 document.addEventListener('keydown',function(e){if(statOpen&&e.key==='Escape'){statClose();return;}if(tourStep<0)return;if(e.key==='Escape')tourEnd();else if(e.key==='ArrowRight'||e.key==='Enter'){if(e.target&&e.target.tagName==='BUTTON'&&e.key==='Enter')return;tourGo(tourStep+1);}else if(e.key==='ArrowLeft')tourGo(tourStep-1);});
 document.addEventListener('input',function(e){var t=e.target;if(!t||!t.getAttribute)return;var sid=t.getAttribute('data-draft');if(!sid)return;chatDraft[sid]=t.value;var b=document.getElementById('send-'+sid);if(b&&(chatJob[sid]||{}).state!=='running')b.textContent=sendLabel(sid);clearTimeout(chatTimer[sid]);chatTimer[sid]=setTimeout(function(){fetchInfo(sid);},450);});
 document.addEventListener('toggle',function(e){var k=e.target&&e.target.getAttribute&&e.target.getAttribute('data-key');if(k)opened[k]=e.target.open;},true);

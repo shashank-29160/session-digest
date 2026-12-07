@@ -627,8 +627,20 @@ ok(/data-tour="next"/.test(ui.PAGE) && /api\/tour\/done/.test(ui.PAGE) && /id="t
     ok(as1.metrics.bytesFreed === 6000 && as1.metrics.worktreesRemoved === 3 && a1.bytesFreed === 6000 && a1.worktreesRemoved === 3, "worktree removals are added exactly once each (2 + 1 = 3 folders, 6000 bytes)");
     ok(a1.series.length >= 1 && a1.series[a1.series.length - 1].bytesFreed === 6000 && a1.series[a1.series.length - 1].tokensSaved === 99500 && a1.series[a1.series.length - 1].askTokens === 300, "the last graph point is always today's real total");
     ok(as1.history.length === 1, "samples within the same minute replace each other (no duplicate points)");
-    const mh = dg2.mergeHistory([{ at: 1, tokensSaved: 1, bytesFreed: 0, askTokens: 0 }, { at: 3 }], [{ at: 2 }, { at: 3 }]);
-    ok(mh.length === 3 && mh[0].at === 1 && mh[2].at === 3, "two histories are merged by time without duplicates");
+    // history: one point per day, 90 days kept, totals never trimmed
+    const DAY = 86400000, nowT = Date.now(), P = (d, v) => ({ at: nowT - d * DAY, tokensSaved: v, bytesFreed: v, askTokens: v });
+    const mh = dg2.mergeHistory([P(3, 1), P(1, 5)], [P(2, 2), { ...P(1, 9), at: P(1, 9).at + 1000 }]);
+    ok(mh.length === 3 && mh[0].tokensSaved === 1 && mh[1].tokensSaved === 2 && mh[2].tokensSaved === 9, "two histories are merged by day: ordered, the later point of a day wins, no duplicates");
+    const many = dg2.compactHistory(Array.from({ length: 40 }, (_, k) => ({ at: nowT - 3 * 3600000 + k * 1000, tokensSaved: k, bytesFreed: k, askTokens: k })), nowT);
+    ok(many.length <= 2 && many[many.length - 1].tokensSaved === 39, "forty points in one day shrink to that day's last point");
+    const longH = Array.from({ length: 200 }, (_, k) => P(199 - k, k)), cut = dg2.compactHistory(longH, nowT);
+    ok(cut.length >= 90 && cut.length <= 91 && cut.every((p) => p.at >= nowT - 90 * DAY - 1000) && cut[cut.length - 1].tokensSaved === 199, "200 days of points are cut to the last 90 days (the newest kept)");
+    const stTrim = { metrics: { askTokens: 777, bytesFreed: 4242, worktreesRemoved: 4 }, handoffs: {}, history: longH };
+    dg2.addSample(stTrim, nowT);
+    ok(stTrim.history.length <= 91 && stTrim.metrics.askTokens === 777 && stTrim.metrics.bytesFreed === 4242 && stTrim.metrics.worktreesRemoved === 4, "trimming old graph points never touches the running totals");
+    const aT = dg2.analyticsOf(stTrim, null);
+    ok(aT.series.length <= 91 && aT.series[aT.series.length - 1].bytesFreed === 4242 && aT.historyDays === 90, "the graph data sent to the page is at most 90 daily points and ends at today's real total");
+    ok(JSON.stringify(stTrim.history).length < 12000, "90 days of history is a few KB (" + JSON.stringify(stTrim.history).length + " bytes)");
     ok(a1.series.every((p, i, arr) => !i || (p.bytesFreed >= arr[i - 1].bytesFreed)), "the freed-space graph never goes down");
     // per-chat Ask Claude: counted once per successful call, real usage when reported, estimate otherwise, nothing when it fails
     const cHome = path.join(dir, "chome"); fs.mkdirSync(cHome, { recursive: true });

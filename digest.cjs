@@ -78,35 +78,37 @@ function recordRemoved(home, count, bytes) {
 }
 
 // ---- analytics: only measured numbers. Totals are READ from the counters (never re-added), the history is just a log of those totals over time ----
-const HISTORY_MAX = 240;
-/** One point of the history = the three running totals at a moment. Same-minute points replace each other, so a burst of clicks is one point. */
+const HISTORY_DAYS = 90; // the graph keeps the last 90 days; the running totals are never trimmed (they live in state.metrics / state.handoffs)
+const dayKey = (t) => { const d = new Date(t); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
+/** One point per local day (the last one of that day), nothing older than HISTORY_DAYS. Also folds older files that stored many points a day. */
+function compactHistory(list, now = Date.now()) {
+  const by = new Map();
+  for (const p of (Array.isArray(list) ? list : []).filter((x) => x && Number.isFinite(x.at)).sort((x, y) => x.at - y.at)) by.set(dayKey(p.at), p);
+  const cutoff = now - HISTORY_DAYS * 86400000;
+  const out = [...by.values()].filter((p) => p.at >= cutoff);
+  return out.length || !by.size ? out : [[...by.values()].pop()]; // never end up empty just because everything is old
+}
+/** One point of the history = the three running totals at that moment; the day's earlier point is replaced. */
 function addSample(s, now) {
   const im = impactOf(s), m = s.metrics || {};
   const pt = { at: now, tokensSaved: im.tokensSavedEst, bytesFreed: im.bytesFreed, askTokens: m.askTokens || 0 };
-  s.history = Array.isArray(s.history) ? s.history.filter((p) => p && Number.isFinite(p.at)) : [];
-  const last = s.history[s.history.length - 1];
-  if (last && now - last.at < 60000) s.history[s.history.length - 1] = pt; else s.history.push(pt);
-  if (s.history.length > HISTORY_MAX) s.history = s.history.slice(-HISTORY_MAX);
+  s.history = compactHistory((Array.isArray(s.history) ? s.history : []).concat([pt]), now);
   return pt;
 }
-/** Union of two histories by time (a page action and a run can both write); keeps the order. */
-function mergeHistory(a, b) {
-  const by = new Map(); for (const p of [].concat(a || [], b || [])) if (p && Number.isFinite(p.at)) by.set(p.at, p);
-  return [...by.values()].sort((x, y) => x.at - y.at).slice(-HISTORY_MAX);
-}
+/** Union of two histories (a page action and a run can both write); one point per day, the later wins. */
+function mergeHistory(a, b) { return compactHistory([].concat(a || [], b || [])); }
 /** What the Analytics section shows. Every number says where it comes from. */
 function analyticsOf(s, d) {
   const im = impactOf(s), m = s.metrics || {};
-  const hist = (Array.isArray(s.history) ? s.history : []).filter((p) => p && Number.isFinite(p.at));
   const live = { at: Date.now(), tokensSaved: im.tokensSavedEst, bytesFreed: im.bytesFreed, askTokens: m.askTokens || 0 };
-  const series = hist.length && hist[hist.length - 1].tokensSaved === live.tokensSaved && hist[hist.length - 1].bytesFreed === live.bytesFreed && hist[hist.length - 1].askTokens === live.askTokens ? hist : hist.concat([live]); // the last point is always today's real total
+  const series = compactHistory((Array.isArray(s.history) ? s.history : []).concat([live])); // today's point is always today's real total
   return {
     tokensSaved: im.tokensSavedEst, handoffsUsed: im.handoffsUsed, handoffsWritten: im.handoffsWritten,
     bytesFreed: im.bytesFreed, freed: im.freed, worktreesRemoved: im.worktreesRemoved,
     freeableBytes: (d && d.wtSafeBytes) || 0, freeable: fmtBytes((d && d.wtSafeBytes) || 0),
     askTokens: m.askTokens || 0, askCalls: m.askCalls || 0, askReal: m.askRealCalls || 0, // askReal = calls where Claude reported the real usage (the rest are estimates)
-    since: s.history && s.history[0] ? s.history[0].at : null,
-    series: series.slice(-60).map((p) => ({ at: p.at, tokensSaved: p.tokensSaved, bytesFreed: p.bytesFreed, askTokens: p.askTokens })),
+    since: s.history && s.history[0] ? compactHistory(s.history)[0].at : null, historyDays: HISTORY_DAYS,
+    series: series.map((p) => ({ at: p.at, tokensSaved: p.tokensSaved, bytesFreed: p.bytesFreed, askTokens: p.askTokens })),
     notes: { tokens: "Estimate: for each note a new chat was started from, the old chat's context minus the note's size. Nothing is counted until a new chat really starts from a note.", space: "Measured: size of each worktree folder right before it was deleted.", ask: "Real usage when Claude reports it, otherwise an estimate (characters divided by 4)." },
   };
 }
@@ -1024,4 +1026,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { appChatLinks, appLink, chatApi, archiveApi, findAppSession, analyticsOf, addSample, mergeHistory, notifyDue, applyTick, readTicks, latestSlot, readSettings, saveSettings, settingsApi, describeSettings, impactOf, recordRemoved, MAX_NET_RETRIES, openUiVbs, probeUi, winToastScript, worktreeApi, fmtBytes, reviewApi, slotOf, deliver, notify, isDue, itemId, run, handoffNote, resolveOutDir, tick, applyTick, readTicks };
+module.exports = { appChatLinks, appLink, chatApi, archiveApi, findAppSession, analyticsOf, addSample, mergeHistory, compactHistory, notifyDue, applyTick, readTicks, latestSlot, readSettings, saveSettings, settingsApi, describeSettings, impactOf, recordRemoved, MAX_NET_RETRIES, openUiVbs, probeUi, winToastScript, worktreeApi, fmtBytes, reviewApi, slotOf, deliver, notify, isDue, itemId, run, handoffNote, resolveOutDir, tick, applyTick, readTicks };
