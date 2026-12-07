@@ -66,7 +66,9 @@ function notifyDue(state, now, settings, changedAt) {
 function impactOf(s) {
   const m = s.metrics || {}, hs = Object.values(s.handoffs || {}), used = hs.filter((h) => h.usedAt);
   const tokensSavedEst = used.reduce((a, h) => a + Math.max(0, (h.ctx || 0) - (h.note || 0)), 0);
-  return { worktreesRemoved: m.worktreesRemoved || 0, bytesFreed: m.bytesFreed || 0, freed: fmtBytes(m.bytesFreed || 0), handoffsWritten: hs.length, handoffsUsed: used.length, tokensSavedEst, ticked: (m.done || 0) + (m.dismissed || 0), runs: m.runs || 0 };
+  const ar = Object.values(s.archived || {}).filter((v) => v && typeof v === "object");
+  const avoidedTokens = ar.reduce((a, v) => a + (v.ctx || 0), 0), archivedCount = ar.filter((v) => v.how !== "deleted").length, deletedCount = ar.filter((v) => v.how === "deleted").length;
+  return { avoidedTokens, archivedCount, deletedCount, worktreesRemoved: m.worktreesRemoved || 0, bytesFreed: m.bytesFreed || 0, freed: fmtBytes(m.bytesFreed || 0), handoffsWritten: hs.length, handoffsUsed: used.length, tokensSavedEst, ticked: (m.done || 0) + (m.dismissed || 0), runs: m.runs || 0 };
 }
 /** Count removed worktrees and freed space (the page and the command both call this), and refresh the numbers shown on the page. */
 function recordRemoved(home, count, bytes) {
@@ -91,7 +93,7 @@ function compactHistory(list, now = Date.now()) {
 /** One point of the history = the three running totals at that moment; the day's earlier point is replaced. */
 function addSample(s, now) {
   const im = impactOf(s), m = s.metrics || {};
-  const pt = { at: now, tokensSaved: im.tokensSavedEst, bytesFreed: im.bytesFreed, askTokens: m.askTokens || 0 };
+  const pt = { at: now, tokensSaved: im.tokensSavedEst, bytesFreed: im.bytesFreed, askTokens: m.askTokens || 0, avoidedTokens: im.avoidedTokens };
   s.history = compactHistory((Array.isArray(s.history) ? s.history : []).concat([pt]), now);
   return pt;
 }
@@ -100,16 +102,16 @@ function mergeHistory(a, b) { return compactHistory([].concat(a || [], b || []))
 /** What the Analytics section shows. Every number says where it comes from. */
 function analyticsOf(s, d) {
   const im = impactOf(s), m = s.metrics || {};
-  const live = { at: Date.now(), tokensSaved: im.tokensSavedEst, bytesFreed: im.bytesFreed, askTokens: m.askTokens || 0 };
+  const live = { at: Date.now(), tokensSaved: im.tokensSavedEst, bytesFreed: im.bytesFreed, askTokens: m.askTokens || 0, avoidedTokens: im.avoidedTokens };
   const series = compactHistory((Array.isArray(s.history) ? s.history : []).concat([live])); // today's point is always today's real total
   return {
     tokensSaved: im.tokensSavedEst, handoffsUsed: im.handoffsUsed, handoffsWritten: im.handoffsWritten,
     bytesFreed: im.bytesFreed, freed: im.freed, worktreesRemoved: im.worktreesRemoved,
     freeableBytes: (d && d.wtSafeBytes) || 0, freeable: fmtBytes((d && d.wtSafeBytes) || 0),
-    askTokens: m.askTokens || 0, askCalls: m.askCalls || 0, askReal: m.askRealCalls || 0, // askReal = calls where Claude reported the real usage (the rest are estimates)
+    avoidedTokens: im.avoidedTokens, archivedCount: im.archivedCount, deletedCount: im.deletedCount, askTokens: m.askTokens || 0, askCalls: m.askCalls || 0, askReal: m.askRealCalls || 0, // askReal = calls where Claude reported the real usage (the rest are estimates)
     since: s.history && s.history[0] ? compactHistory(s.history)[0].at : null, historyDays: HISTORY_DAYS,
-    series: series.map((p) => ({ at: p.at, tokensSaved: p.tokensSaved, bytesFreed: p.bytesFreed, askTokens: p.askTokens })),
-    notes: { tokens: "Estimate: for each note a new chat was started from, the old chat's context minus the note's size. Nothing is counted until a new chat really starts from a note.", space: "Measured: size of each worktree folder right before it was deleted.", ask: "Real usage when Claude reports it, otherwise an estimate (characters divided by 4)." },
+    series: series.map((p) => ({ at: p.at, tokensSaved: p.tokensSaved, bytesFreed: p.bytesFreed, askTokens: p.askTokens, avoidedTokens: p.avoidedTokens || 0 })),
+    notes: { tokens: "Estimate: for each note a new chat was started from, the old chat's context minus the note's size. Nothing is counted until a new chat really starts from a note.", space: "Measured: size of each worktree folder right before it was deleted.", avoided: "Estimate: the size of each chat you archived or marked as deleted, i.e. what resuming it would have re-read. It only saved tokens if you would otherwise have resumed that chat. A chat already counted under Tokens saved (you started a new chat from its note) is not counted again.", ask: "Real usage when Claude reports it, otherwise an estimate (characters divided by 4)." },
   };
 }
 
@@ -392,14 +394,14 @@ function run(opt) {
   const firm = open.filter((e) => isFirm(e));
   const maybe = open.filter((e) => !isFirm(e) && !contBy.has(e.id));
   const continued = open.filter((e) => contBy.has(e.id));
-  const done = out.filter((x) => x.state === "done" && !state.flagged[sha(x.id)]);
+  const done = out.filter((x) => x.state === "done" && !state.flagged[sha(x.id)] && !state.dismissed[sha(x.id)]);
   const unclear = out.filter((x) => x.state === "unclear");
 
   // ---- worktrees of inactive sessions (requested feature) ----
   const wts = opt.worktrees === false ? [] : sd.worktreeReport(scanned.out, { inactiveDays: opt.inactiveDays ?? 7, includeUnknown: true }); // (all chats, also archived ones: their folders are still removable) worktrees no chat used are listed for information; only ones a chat used can be removed from the page
   // unsaved work in folders of sessions that are NOT open: the git warning must not vanish with the session's state
   const openIds = new Set(open.map((x) => x.id));
-  const unsaved = out.filter((x) => !openIds.has(x.id)).flatMap((x) => x.items.filter((i) => i.kind === "git").map((i) => ({ x, i })));
+  const unsaved = out.filter((x) => !openIds.has(x.id)).flatMap((x) => x.items.filter((i) => i.kind === "git").map((i) => ({ x, i: { ...i, id: itemId(x.id, i, x.lastTs) } }))).filter(({ i }) => !hidden.has(i.id));
 
   // ---- handoff notes: open sessions that are stale, huge, or about to be deleted by Claude Code ----
   const notes = new Map();
@@ -448,7 +450,7 @@ function run(opt) {
       for (const i of x.items) { const p = present(i); L.push(`- [ ] **${p.label}** — ${p.quote} <!--id:${i.id}-->`); its.push(p); }
       if (x.also.length) L.push(`  _Also raised in: ${[...new Set(x.also)].slice(0, 3).join("; ")}_`);
       const n = notes.get(x.id);
-      const entry = { sid: x.id.slice(0, 8), title: x.title, ago: ago(x.ageDays, x.ageExact), appUrl: appLinks.get(x.id.slice(0, 8)) || "", branch: x.branch || "", cwd: x.cwd || "", also: [...new Set(x.also)].slice(0, 3), ctx: kfmt(x.ctxTokens), items: its };
+      const entry = { sid: x.id.slice(0, 8), title: x.title, ago: ago(x.ageDays, x.ageExact), appUrl: appLinks.get(x.id.slice(0, 8)) || "", branch: x.branch || "", cwd: x.cwd || "", also: [...new Set(x.also)].slice(0, 3), ctx: kfmt(x.ctxTokens), ctxTokens: x.ctxTokens || 0, items: its };
       if (n) { L.push(`- Old or large chat. Start a new chat from this note (about ${n.tokens} tokens): \`${n.file}\``); entry.note = { file: n.file, tokens: n.tokens }; entry.restartPrompt = `Read ${n.file}, check the current state of the open items first (the note may be out of date), then continue with the open ones.`; entry.openUrl = appLink(entry.restartPrompt, x.cwd); }
       else { entry.resume = `cd "${x.cwd}" && claude --resume ${x.id}`; L.push(`- Continue it: \`${entry.resume}\` (re-reads about ${entry.ctx} tokens)`); }
       needs.push(entry);
@@ -457,9 +459,9 @@ function run(opt) {
   const maybeList = [];
   if (maybe.length) {
     L.push("\n## Maybe open (guessed from wording only; tick to hide)");
-    for (const x of maybe) { L.push(`- [ ] **${x.title}** · ${ago(x.ageDays, x.ageExact)} — ${x.items[0].text}${x.also.length ? ` _(also raised in: ${[...new Set(x.also)].slice(0, 2).join("; ")})_` : ""} <!--id:${x.items[0].id}-->`); maybeList.push({ id: x.items[0].id, sid: x.id.slice(0, 8), title: x.title, ago: ago(x.ageDays, x.ageExact), quote: x.items[0].text }); }
+    for (const x of maybe) { L.push(`- [ ] **${x.title}** · ${ago(x.ageDays, x.ageExact)} — ${x.items[0].text}${x.also.length ? ` _(also raised in: ${[...new Set(x.also)].slice(0, 2).join("; ")})_` : ""} <!--id:${x.items[0].id}-->`); maybeList.push({ id: x.items[0].id, sid: x.id.slice(0, 8), title: x.title, ago: ago(x.ageDays, x.ageExact), quote: x.items[0].text, ctxTokens: x.ctxTokens || 0 }); }
   }
-  const contList = continued.map((x) => ({ sid: x.id.slice(0, 8), title: x.title, into: contBy.get(x.id).title }));
+  const contList = continued.map((x) => ({ sid: x.id.slice(0, 8), title: x.title, into: contBy.get(x.id).title, ctxTokens: x.ctxTokens || 0 }));
   if (continued.length) {
     L.push("\n## Carried on in a newer chat (probably nothing to do)");
     for (const c of contList) L.push(`- ${c.title} → ${c.into}`);
@@ -472,7 +474,7 @@ function run(opt) {
       const adv = x.state === "done" ? "Finished. Safe to archive." : n ? `Start a new chat from the short note (about ${n.tokens} tokens).` : "Start a new chat instead of resuming (resuming re-reads about " + kfmt(x.ctxTokens) + " tokens).";
       const warn = x.vanishing ? " The transcript will be deleted soon." : "";
       L.push(`- **${x.title}** · ${ago(x.ageDays, x.ageExact)} — ${adv}${warn}`);
-      oldList.push({ sid: x.id.slice(0, 8), title: x.title, ago: ago(x.ageDays, x.ageExact), advice: adv + warn });
+      oldList.push({ sid: x.id.slice(0, 8), title: x.title, ago: ago(x.ageDays, x.ageExact), advice: adv + warn, ctxTokens: x.ctxTokens || 0 });
     }
   }
   const wtSorted = [...wts].sort((a, b) => (canRm(b) - canRm(a)) || (b.safe - a.safe) || ((b.bytes || 0) - (a.bytes || 0)));
@@ -484,13 +486,13 @@ function run(opt) {
     L.push("✅ = nothing uncommitted, every commit already on a remote, no local-only files. Remove them from the page (`node digest.cjs ui`) or with `node digest.cjs worktrees --remove --yes` (only the ✅ ones a chat used; branches are kept). ℹ️ = no Claude chat used it, so it is listed for information only.");
     for (const w of wtSorted) L.push(`- ${canRm(w) ? "✅" : w.safe ? "ℹ️" : "⚠️"} \`${path.basename(w.path)}\` (${w.branch || "?"}) · ${fmtBytes(w.bytes || 0)}${w.sizeApprox ? "+" : ""} · idle ${Math.floor(w.idleDays)} days${w.safe ? "" : " — save first: " + w.reasons.join("; ")}`);
   }
-  const unsavedList = unsaved.slice(0, 10).map(({ x, i }) => ({ title: x.title, ago: ago(x.ageDays, x.ageExact), text: i.text }));
+  const unsavedList = unsaved.slice(0, 10).map(({ x, i }) => ({ id: i.id, title: x.title, ago: ago(x.ageDays, x.ageExact), text: i.text }));
   if (unsaved.length) {
     L.push("\n## Unsaved work in finished or unclear chats");
     for (const u of unsavedList) L.push(`- **${u.title}** · ${u.ago} — ${u.text}`);
     if (unsaved.length > 10) L.push(`- +${unsaved.length - 10} more`);
   }
-  const unclearList = unclear.slice(0, 15).map((x) => ({ sid: x.id.slice(0, 8), title: x.title, ago: ago(x.ageDays, x.ageExact), quote: sd.clip(x.recap || x.lastText || "", 110) || "no last message" }));
+  const unclearList = unclear.slice(0, 15).map((x) => ({ sid: x.id.slice(0, 8), title: x.title, ago: ago(x.ageDays, x.ageExact), quote: sd.clip(x.recap || x.lastText || "", 110) || "no last message", ctxTokens: x.ctxTokens || 0 }));
   if (unclear.length) {
     L.push("\n## Could not tell (no clear ending; shown, not hidden)");
     for (const u of unclearList) L.push(`- **${u.title}** · ${u.ago} — ${u.quote}`);
@@ -877,21 +879,26 @@ function claudeAppRunning() {
 function archiveApi(home, opt = {}) {
   const dataFile = path.join(home, "digest-data.json");
   return {
-    archive(sid) {
+    archive(sid, how) {
       if (!/^[0-9a-zA-Z-]{8}$/.test(sid)) return { ok: false, error: "bad id" };
-      const d = readJson(dataFile, null) || {}, known = [...(d.needs || []), ...(d.maybe || []), ...(d.continued || []), ...(d.unclear || []), ...(d.old || [])].some((x) => x.sid === sid);
-      if (!known) return { ok: false, error: "unknown chat" };
-      const s = loadState(home); s.archived = s.archived || {}; s.archived[sid] = Date.now();
+      how = how === "deleted" ? "deleted" : "archived";
+      const d = readJson(dataFile, null) || {}, entry = [...(d.needs || []), ...(d.maybe || []), ...(d.continued || []), ...(d.unclear || []), ...(d.old || [])].find((x) => x.sid === sid);
+      if (!entry) return { ok: false, error: "unknown chat" };
+      const s = loadState(home); s.archived = s.archived || {};
+      const dup = !!(s.handoffs && s.handoffs[sid] && s.handoffs[sid].usedAt); // already counted under Tokens saved
+      const ctx = dup ? 0 : Math.max(0, Math.round(Number(entry.ctxTokens) || 0));
+      s.archived[sid] = { at: Date.now(), ctx, how, dup }; // one entry per chat, so it can never be counted twice
+      addSample(s, Date.now());
       sd.writeAtomic(path.join(home, "state.json"), JSON.stringify(s));
       const d2 = readJson(dataFile, null); // the page must not show it a moment longer
       if (d2) { for (const k of ["needs", "maybe", "continued", "unclear", "old", "pack"]) if (Array.isArray(d2[k])) d2[k] = d2[k].filter((x) => x.sid !== sid); sd.writeAtomic(dataFile, JSON.stringify(d2)); }
       // Tested on the real Claude app (2026-12-07): editing its session file is not picked up (the app keeps its own copy and overwrites it),
       // so the app is never touched. The person archives it in the app themselves; the page says so.
-      return { ok: true, app: "manual" };
+      return { ok: true, app: "manual", how, tokens: ctx, duplicate: dup };
     },
     unarchive(sid) {
       if (!/^[0-9a-zA-Z-]{8}$/.test(sid)) return { ok: false, error: "bad id" };
-      const s = loadState(home); if (s.archived) delete s.archived[sid]; sd.writeAtomic(path.join(home, "state.json"), JSON.stringify(s));
+      const s = loadState(home); if (s.archived) delete s.archived[sid]; addSample(s, Date.now()); sd.writeAtomic(path.join(home, "state.json"), JSON.stringify(s));
       return { ok: true };
     },
   };

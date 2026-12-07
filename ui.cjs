@@ -26,6 +26,7 @@ function idsOf(d) {
   for (const x of d.needs || []) for (const i of x.items || []) s.add(i.id);
   for (const x of d.maybe || []) s.add(x.id);
   for (const x of d.done || []) s.add(x.id);
+  for (const x of d.unsaved || []) if (x.id) s.add(x.id);
   return s;
 }
 
@@ -211,7 +212,18 @@ body.lock{overflow:hidden}
 .statnote{color:var(--faint);font-size:12.5px;margin:6px 0 0}
 @media (max-width:520px){.hero .n{font-size:34px}.card .hd{flex-wrap:wrap}.tile .tn{font-size:26px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
-</style></head><body><div class="wrap">
+#pre{position:fixed;inset:0;z-index:100;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;transition:opacity .35s ease,visibility .35s}
+#pre.gone{opacity:0;visibility:hidden}
+#pre svg{width:84px;height:92px;filter:drop-shadow(0 8px 18px rgba(11,95,88,.25));animation:preBob 1.8s ease-in-out infinite}
+#pre .l{transform-box:fill-box;transform-origin:left center;animation:preLine 1.8s ease-in-out infinite}
+#pre .l2{animation-delay:.2s}#pre .l3{animation-delay:.4s}
+#pre .c{transform-box:fill-box;transform-origin:center;animation:prePop 1.8s ease-in-out infinite}
+#pre p{margin:0;color:var(--mute);font-size:14px;letter-spacing:.02em}
+@keyframes preBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@keyframes preLine{0%{transform:scaleX(0);opacity:.2}35%,80%{transform:scaleX(1);opacity:1}100%{transform:scaleX(1);opacity:.2}}
+@keyframes prePop{0%,10%{transform:scale(.4);opacity:.3}40%,85%{transform:scale(1);opacity:1}100%{opacity:.3}}
+@media (prefers-reduced-motion:reduce){#pre svg,#pre .l,#pre .c{animation:none}}
+</style></head><body><div id="pre" role="status" aria-live="polite"><svg viewBox="0 0 40 44" aria-hidden="true" focusable="false"><defs><linearGradient id='lgp' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#14b8a6'/><stop offset='1' stop-color='#0b5f58'/></linearGradient></defs><path d='M11 2h18a9 9 0 0 1 9 9v16a9 9 0 0 1-9 9H19l-8 6v-6.4A9 9 0 0 1 2 27V11a9 9 0 0 1 9-9z' fill='url(#lgp)'/><circle class='c' cx='12.5' cy='13' r='3.6' fill='#fff'/><path d='M10.7 13l1.4 1.4 2.5-2.7' fill='none' stroke='#0b5f58' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/><rect class='l' x='19' y='11.5' width='12' height='3' rx='1.5' fill='#fff'/><circle class='c' cx='12.5' cy='21' r='3.1' fill='none' stroke='#fff' stroke-opacity='.75' stroke-width='1.5'/><rect class='l l2' x='19' y='19.5' width='9' height='3' rx='1.5' fill='#fff' fill-opacity='.8'/><rect class='l l3' x='12' y='26.5' width='16' height='3' rx='1.5' fill='#fff' fill-opacity='.5'/></svg><p>Reading your chats...</p></div><div class="wrap">
 <header><div class="t"><h1><svg class="logo" viewBox="0 0 40 44" width="38" height="42" aria-hidden="true" focusable="false"><defs><linearGradient id='lg' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#14b8a6'/><stop offset='1' stop-color='#0b5f58'/></linearGradient></defs><path d='M11 2h18a9 9 0 0 1 9 9v16a9 9 0 0 1-9 9H19l-8 6v-6.4A9 9 0 0 1 2 27V11a9 9 0 0 1 9-9z' fill='url(#lg)'/><circle cx='12.5' cy='13' r='3.6' fill='#fff'/><path d='M10.7 13l1.4 1.4 2.5-2.7' fill='none' stroke='#0b5f58' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/><rect x='19' y='11.5' width='12' height='3' rx='1.5' fill='#fff'/><circle cx='12.5' cy='21' r='3.1' fill='none' stroke='#fff' stroke-opacity='.75' stroke-width='1.5'/><rect x='19' y='19.5' width='9' height='3' rx='1.5' fill='#fff' fill-opacity='.8'/><circle cx='12.5' cy='28' r='0' fill='none'/><rect x='12' y='26.5' width='16' height='3' rx='1.5' fill='#fff' fill-opacity='.5'/></svg>Session Digest</h1><div class="when" id="when"></div></div>
 <div class="tools"><button id="tourbtn" title="A one-minute walkthrough of this page">Take the tour</button><button id="refresh">Refresh</button><button id="close">Close</button></div></header>
 <p class="intro">Your earlier Claude chats, checked for work you left unfinished, plus old project copies (worktrees) they left on this laptop. It only reads; nothing changes unless you press a button.</p>
@@ -250,7 +262,8 @@ function details(x){
   return '<details class="more" data-key="'+key+'"'+(opened[key]||chatOpen[x.sid]||(chatThreads[x.sid]||[]).length?' open':'')+'><summary>Details'+((chatThreads[x.sid]||[]).length?' (Claude explained this chat)':'')+'</summary>'+(kv?'<div class="kv">'+kv+'</div>':'')+chatBlock(x.sid)+'</details>';
 }
 function askBtn(sid){var has=(chatThreads[sid]||[]).length;return '<span class="hdbtns"><button class="ex" data-explain="'+esc(sid)+'" title="Ask Claude about this chat only. Nothing is sent until you press Send.">'+(chatOpen[sid]?'Close Claude':has?'Ask again':'Ask Claude')+'</button><button class="ex" data-arch="'+esc(sid)+'" title="Archive this chat (asks first)">Archive</button></span>';}
-function archBar(sid){if(!archiveAsk[sid])return '';return '<div class="arch"><b>Archive this chat?</b> It leaves this list for good (Undo is offered right after). Nothing is deleted, and the Claude app is not changed: archive it there yourself if you want it gone from the app too. <button class="danger" data-arch-yes="'+esc(sid)+'">Yes, archive</button><button data-arch-no="'+esc(sid)+'">Cancel</button></div>';}
+function ctxOf(sid){var d=data||{},n=0;['needs','maybe','continued','unclear','old'].forEach(function(k){(d[k]||[]).forEach(function(x){if(x.sid===sid&&!n)n=x.ctxTokens||0;});});return n;}
+function archBar(sid){if(!archiveAsk[sid])return '';var n=ctxOf(sid);return '<div class="arch"><b>Archive this chat?</b> It leaves this list. Nothing is deleted and the Claude app is not changed: archive or delete it there yourself too.'+(n?' If you would not have resumed it, about <b>'+fmtTok(n)+' tokens</b> are counted in Analytics as <i>Resume avoided</i> (an estimate of what re-opening it would have re-read).':'')+' <button class="danger" data-arch-yes="'+esc(sid)+'">Yes, archive</button><button data-arch-del="'+esc(sid)+'" title="You already deleted it in the Claude app: hide it here and count it">I already deleted it</button><button data-arch-no="'+esc(sid)+'">Cancel</button></div>';}
 function msgHtml(m){
   if(m.role==='user')return '<div class="bub me">'+esc(m.text)+'</div>';
   var h='<div class="bub cl">';
@@ -264,7 +277,7 @@ function composeHtml(sid){
   if(i&&!i.ok){
     h+='<span class="tokest">Could not check this chat ('+esc(i.error||'no answer')+'). Press Refresh at the top, then try again.</span><button data-chat-retry="'+esc(sid)+'">Try again</button>';
   }else if(i&&i.ok&&i.mode!=='claude'){
-    h+='<span class="tokest">'+(i.mode==='login'?'The claude command is installed but not signed in (run claude auth login once).':'The claude command was not found here.')+' Copy the question and paste it into any Claude chat.</span><button class="primary" data-chat-copy="'+esc(sid)+'">Explain this chat: copy the question</button>';
+    h+='<span class="tokest">Cost: about '+fmtTok(i.tokens)+' tokens (estimate, worked out here). '+(i.mode==='login'?'The claude command is installed but not signed in (run claude auth login once).':'The claude command was not found here.')+' Copy the question and paste it into any Claude chat.</span><button class="primary" data-chat-copy="'+esc(sid)+'">Explain this chat: copy the question</button>';
   }else{
     h+='<button class="primary" id="send-'+esc(sid)+'" data-chat-send="'+esc(sid)+'"'+(run||!i?' disabled':'')+'>'+esc(run?'Asking Claude...':sendLabel(sid))+'</button><span class="tokest" id="tk-'+esc(sid)+'">'+tokText(sid)+'</span>';
   }
@@ -275,9 +288,9 @@ function sendLabel(sid){var m=chatThreads[sid]||[],d=(chatDraft[sid]||'').trim()
 function tokText(sid){var i=chatInfo[sid];return i&&i.ok?'Costs about '+fmtTok(i.tokens)+' tokens (estimate), counted in Analytics.':'Checking the cost...';}
 function chatInner(sid){var h='';(chatThreads[sid]||[]).forEach(function(m){h+=msgHtml(m);});if(chatOpen[sid])h+=composeHtml(sid);return h;}
 function chatBlock(sid){return '<div class="chat" id="chat-'+esc(sid)+'">'+chatInner(sid)+'</div>';}
-function drawChat(sid){var e=document.getElementById('chat-'+sid);if(e)e.innerHTML=chatInner(sid);}
+function drawChat(sid){var e=document.getElementById('chat-'+sid);if(!e)return;var ae=document.activeElement,keep=!!(ae&&ae.getAttribute&&ae.getAttribute('data-draft')===sid),pos=keep?ae.selectionStart:0;e.innerHTML=chatInner(sid);if(keep){var ta=e.querySelector('[data-draft]');if(ta){ta.focus({preventScroll:true});try{ta.setSelectionRange(pos,pos);}catch(x){}}}}
 function fetchInfo(sid){var slow=setTimeout(function(){if(!chatInfo[sid]){chatInfo[sid]={ok:false,error:'it is taking too long'};drawChat(sid);}},20000);
-  return api('/api/chat/info',{sid:sid,text:chatDraft[sid]||''}).then(function(r){clearTimeout(slow);if(!r||!r.ok){chatInfo[sid]={ok:false,error:(r&&r.error)||'no answer'};drawChat(sid);return;}chatInfo[sid]=r;var t=document.getElementById('tk-'+sid),b=document.getElementById('send-'+sid);if(t&&r.ok)t.textContent=tokText(sid);if(b&&(chatJob[sid]||{}).state!=='running'){b.disabled=!r.ok;b.textContent=sendLabel(sid);}if(!document.getElementById('tk-'+sid))drawChat(sid);}).catch(function(e){clearTimeout(slow);chatInfo[sid]={ok:false,error:'the page could not reach Session Digest ('+((e&&e.message)||'error')+')'};drawChat(sid);});}
+  return api('/api/chat/info',{sid:sid,text:chatDraft[sid]||''}).then(function(r){clearTimeout(slow);if(!r||!r.ok){chatInfo[sid]={ok:false,error:(r&&r.error)||'no answer'};drawChat(sid);return;}chatInfo[sid]=r;drawChat(sid);}).catch(function(e){clearTimeout(slow);chatInfo[sid]={ok:false,error:'the page could not reach Session Digest ('+((e&&e.message)||'error')+')'};drawChat(sid);});}
 function chatPoll(sid){
   clearInterval(chatPollT[sid]);
   chatPollT[sid]=setInterval(function(){api('/api/chat/view?sid='+encodeURIComponent(sid)).then(function(r){
@@ -288,7 +301,7 @@ function chatPoll(sid){
     else{drawChat(sid);}
   }).catch(function(){});},1500);
 }
-var STATLBL={tokensSaved:'tokens',bytesFreed:'bytes',askTokens:'tokens'};
+var STATLBL={tokensSaved:'tokens',bytesFreed:'bytes',askTokens:'tokens',avoidedTokens:'tokens'};
 function fmtDate(t){try{return new Date(t).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});}catch(e){return '';}}
 function spark(series,key,big,fmt){
   var W=big?640:160,H=big?300:46,L=big?70:2,R=big?16:2,T=big?16:4,B=big?38:4,n=series.length;
@@ -336,6 +349,7 @@ function statsSection(){
   h+=statTile('Tokens saved',fmtTok(a.tokensSaved),a.handoffsUsed+' of '+a.handoffsWritten+' short notes used to start a new chat instead of resuming an old one (estimate)','tokensSaved',fmtTok,a.notes.tokens,'Tokens you did not have to re-read, because a new chat started from a short note instead of resuming an old, large one.');
   h+=statTile('Disk space freed',fmtB0(a.bytesFreed),a.worktreesRemoved+' old worktree'+(a.worktreesRemoved===1?'':'s')+' removed'+(a.freeableBytes?' - '+esc(a.freeable)+' more can be freed now':''),'bytesFreed',fmtB0,a.notes.space,'Disk space freed by removing old worktrees (project copies) from this page. Branches and commits are kept.');
   h+=statTile('Ask Claude tokens used',fmtTok(a.askTokens),a.askCalls+' question'+(a.askCalls===1?'':'s')+' asked'+(a.askCalls?' - '+a.askReal+' with usage reported by Claude, '+(a.askCalls-a.askReal)+' estimated':'')+'. Costs you tokens, so it is shown against the savings.','askTokens',fmtTok,a.notes.ask,'Tokens Claude used to answer your questions about chats. Shown next to the savings so you can see the trade-off.');
+  h+=statTile('Resume avoided',fmtTok(a.avoidedTokens||0),(a.archivedCount||0)+' archived, '+(a.deletedCount||0)+' marked deleted (estimate)','avoidedTokens',fmtTok,a.notes.avoided,'Tokens you did not have to re-read, because you archived or deleted old chats instead of resuming them. Counted from the size of each chat when you pressed Archive or I already deleted it.');
   return h+'</div>';
 }
 var statOpen=false;
@@ -459,14 +473,14 @@ function render(){
   h+=fold('maybe','Maybe open',(d.maybe||[]).length,'guessed from wording only',maybe,false);
   var old=(d.old||[]).map(function(x){return '<div class="li"><div><span class="nm">'+esc(x.title)+'</span><span class="meta">'+esc(x.ago)+'</span> '+(x.sid?askBtn(x.sid):'')+'<span class="sm">'+esc(x.advice)+'</span>'+(x.sid?archBar(x.sid)+(chatOpen[x.sid]||(chatThreads[x.sid]||[]).length?chatBlock(x.sid):''):'')+'</div></div>';}).join('');
   h+=fold('old','Old or large chats',(d.old||[]).length,'restart fresh, do not resume',old,false);
-  var uns=(d.unsaved||[]).map(function(x){return '<div class="li"><div><span class="nm">'+esc(x.title)+'</span><span class="meta">'+esc(x.ago)+'</span><span class="sm">'+esc(x.text)+'</span></div></div>';}).join('');
+  var uns=(d.unsaved||[]).map(function(x){var t=ticked[x.id];return '<div class="li'+(t?' ticked':'')+'">'+(x.id?'<input type="checkbox" aria-label="Hide this" data-act="done" data-id="'+esc(x.id)+'"'+(t?' checked':'')+'>':'')+'<div><span class="nm">'+esc(x.title)+'</span><span class="meta">'+esc(x.ago)+'</span><span class="sm">'+esc(x.text)+'</span></div></div>';}).join('');
   h+=fold('uns','Unsaved work in finished chats',(d.unsaved||[]).length,'',uns,false);
   var cont=(d.continued||[]).map(function(x){return '<div class="li"><div><span class="nm">'+esc(x.title)+'</span> '+askBtn(x.sid)+'<span class="sm">Carried on in: '+esc(x.into)+'</span>'+takeInline(x.sid)+archBar(x.sid)+(chatOpen[x.sid]||(chatThreads[x.sid]||[]).length?chatBlock(x.sid):'')+'</div></div>';}).join('');
   h+=fold('cont','Carried on in a newer chat',(d.continued||[]).length,'probably nothing to do',cont,false);
   var unc=(d.unclear||[]).map(function(x){return '<div class="li"><div><span class="nm">'+esc(x.title)+'</span><span class="meta">'+esc(x.ago)+'</span> '+askBtn(x.sid)+'<span class="sm">'+esc(x.quote)+'</span>'+takeInline(x.sid)+archBar(x.sid)+(chatOpen[x.sid]||(chatThreads[x.sid]||[]).length?chatBlock(x.sid):'')+'</div></div>';}).join('');
   h+=fold('unc','Could not tell',(d.unclear||[]).length,'no clear ending',unc,false);
-  var dn=(d.done||[]).map(function(i){var t=ticked[i.id];return '<div class="li'+(t?' ticked':'')+'"><input type="checkbox" aria-label="Not actually done" data-act="wrong" data-id="'+esc(i.id)+'"'+(t?' checked':'')+'><div><span class="nm">'+esc(i.title)+'</span><span class="meta">'+esc(i.ago)+'</span><span class="sm">'+esc(i.why)+(t?' (will reopen at the next refresh)':'')+'</span></div></div>';}).join('');
-  h+=fold('done','Looks finished',(d.done||[]).length,'tick one that is not',dn,false);
+  var dn=(d.done||[]).map(function(i){var t=ticked[i.id];return '<div class="li'+(t?' ticked':'')+'"><div><span class="nm">'+esc(i.title)+'</span><span class="meta">'+esc(i.ago)+'</span><span class="sm">'+esc(i.why)+(t==='wrong'?' (will reopen at the next refresh)':t?' (hidden)':'')+'</span><div class="act" style="margin-top:6px">'+(t?'<button data-act="undo" data-id="'+esc(i.id)+'">Undo</button>':'<button data-act="skip" data-id="'+esc(i.id)+'" title="This chat really is finished: hide it from this list for good">Finished, hide it</button> <button data-act="wrong" data-id="'+esc(i.id)+'" title="Not finished: move it back to the open list at the next refresh">Not finished</button>')+'</div></div></div>';}).join('');
+  h+=fold('done','Looks finished',(d.done||[]).length,'hide the ones you are sure about',dn,false);
   h+=setSection();
   h+='<div class="foot">'+esc(d.footer||'')+'</div>';
   m.innerHTML=h;
@@ -507,8 +521,9 @@ function startPoll(){
     }
   }).catch(function(){});},2000);
 }
-function apply(r){var firstLoad=!data;syncForm();data=r.data;if(r.tourDone===false)tourDone=false;settings=r.settings||settings;analytics=r.analytics||analytics;(function(t){Object.keys(t||{}).forEach(function(k){if(!(chatJob[k]&&chatJob[k].state==='running'))chatThreads[k]=t[k];});})(r.threads);ticked=r.ticked||{};reviews=r.reviews||{};review=r.review||{state:'idle'};render();showErr('');if(review.state==='running')startPoll();if(firstLoad&&!tourDone&&tourStep<0){tourDone=true;api('/api/tour/done',{}).catch(function(){});setTimeout(tourStart,400);}}
-function load(){return api('/api/data').then(apply).catch(function(e){showErr('Could not load the digest: '+e.message);});}
+var preT0=Date.now();function hidePre(){var p=document.getElementById('pre');if(!p||p.className==='gone')return;setTimeout(function(){p.className='gone';setTimeout(function(){if(p.parentNode)p.parentNode.removeChild(p);},450);},Math.max(0,700-(Date.now()-preT0)));}
+function apply(r){var firstLoad=!data;syncForm();data=r.data;if(r.tourDone===false)tourDone=false;settings=r.settings||settings;analytics=r.analytics||analytics;(function(t){Object.keys(t||{}).forEach(function(k){if(!(chatJob[k]&&chatJob[k].state==='running'))chatThreads[k]=t[k];});})(r.threads);ticked=r.ticked||{};reviews=r.reviews||{};review=r.review||{state:'idle'};render();hidePre();showErr('');if(review.state==='running')startPoll();if(firstLoad&&!tourDone&&tourStep<0){tourDone=true;api('/api/tour/done',{}).catch(function(){});setTimeout(tourStart,400);}}
+function load(){return api('/api/data').then(apply).catch(function(e){hidePre();showErr('Could not load the digest: '+e.message);});}
 document.addEventListener('change',function(e){if(e.target&&e.target.id==='statrange'){statRange=parseInt(e.target.value,10)||30;statRedraw();}});
 document.addEventListener('keydown',function(e){if(statOpen&&e.key==='Escape'){statClose();return;}if(tourStep<0)return;if(e.key==='Escape')tourEnd();else if(e.key==='ArrowRight'||e.key==='Enter'){if(e.target&&e.target.tagName==='BUTTON'&&e.key==='Enter')return;tourGo(tourStep+1);}else if(e.key==='ArrowLeft')tourGo(tourStep-1);});
 document.addEventListener('input',function(e){var t=e.target;if(!t||!t.getAttribute)return;var sid=t.getAttribute('data-draft');if(!sid)return;chatDraft[sid]=t.value;var b=document.getElementById('send-'+sid);if(b&&(chatJob[sid]||{}).state!=='running')b.textContent=sendLabel(sid);clearTimeout(chatTimer[sid]);chatTimer[sid]=setTimeout(function(){fetchInfo(sid);},450);});
@@ -518,7 +533,7 @@ document.addEventListener('click',function(e){
   var stc=e.target&&e.target.closest?e.target.closest('.stat'):null; if(stc){statShow(stc.getAttribute('data-stat'));return;}
   var tr=e.target.closest('[data-tour],#tourbtn');
   if(tr){var ta=tr.getAttribute('data-tour');if(tr.id==='tourbtn'){tourStart();return;}if(ta==='skip'){tourEnd();return;}if(ta==='back'){tourGo(tourStep-1);return;}if(ta==='next'){tourGo(tourStep+1);return;}}
-  var el=e.target.closest('[data-act],[data-copy],[data-pn],[data-explain],[data-arch],[data-arch-yes],[data-arch-no],[data-chat-send],[data-chat-copy],[data-chat-retry],[data-wt],[data-st],#ask,#refresh,#close'); if(!el)return;
+  var el=e.target.closest('[data-act],[data-copy],[data-pn],[data-explain],[data-arch],[data-arch-yes],[data-arch-del],[data-arch-no],[data-chat-send],[data-chat-copy],[data-chat-retry],[data-wt],[data-st],#ask,#refresh,#close'); if(!el)return;
   syncForm(); // what was typed in the settings form survives any other click that redraws the page
   if(el.hasAttribute('data-st')){
     var sa=el.getAttribute('data-st');
@@ -559,11 +574,11 @@ document.addEventListener('click',function(e){
   }
   if(el.hasAttribute('data-arch')){archiveAsk[el.getAttribute('data-arch')]=true;render();return;}
   if(el.hasAttribute('data-arch-no')){delete archiveAsk[el.getAttribute('data-arch-no')];render();return;}
-  if(el.hasAttribute('data-arch-yes')){
-    var as=el.getAttribute('data-arch-yes'); el.disabled=true; el.textContent='Archiving...';
-    api('/api/archive',{sid:as,confirm:true}).then(function(r){
+  if(el.hasAttribute('data-arch-yes')||el.hasAttribute('data-arch-del')){
+    var del=el.hasAttribute('data-arch-del'), as=el.getAttribute(del?'data-arch-del':'data-arch-yes'); el.disabled=true; el.textContent='Working...';
+    api('/api/archive',{sid:as,confirm:true,how:del?'deleted':'archived'}).then(function(r){
       delete archiveAsk[as];
-      toast('Archived here. The Claude app is not changed from this page: open the chat there and archive it if you want it gone from the app too.');
+      toast((del?'Marked as deleted. ':'Archived here. ')+(r.tokens?'About '+fmtTok(r.tokens)+' tokens counted as resume avoided (estimate). ':r.duplicate?'Its savings were already counted from the short note. ':'')+(del?'':'The Claude app is not changed from this page.'));
       return load();
     }).catch(function(x){delete archiveAsk[as];render();showErr('Could not archive: '+x.message);});
     return;
@@ -686,7 +701,7 @@ function startServer(deps) {
           if (url.pathname === "/api/archive" && deps.archive) {
             const sid = String(body.sid || "");
             if (body.confirm !== true || !ID8.test(sid)) return send(res, 400, { error: "confirmation needed" }); // archiving needs an explicit yes from the page
-            const r = body.undo === true ? deps.archive.unarchive(sid) : deps.archive.archive(sid);
+            const r = body.undo === true ? deps.archive.unarchive(sid) : deps.archive.archive(sid, body.how === "deleted" ? "deleted" : "archived");
             return send(res, r.ok ? 200 : 404, r);
           }
           if (url.pathname === "/api/review/save" && deps.review) {

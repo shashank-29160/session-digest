@@ -682,9 +682,30 @@ ok(/data-tour="next"/.test(ui.PAGE) && /api\/tour\/done/.test(ui.PAGE) && /id="t
     ok(arch.archive("zzzzzzzz").ok === false && arch.archive("bad").ok === false, "archiving an unknown chat or a malformed id is refused");
     const ar = arch.archive("abcd1234");
     ok(ar.ok && ar.app === "manual" && fs.readFileSync(sf, "utf8") === sfText && !fs.existsSync(path.join(cHome, "archive-backup")), "archive never touches the Claude app's files and says the app is a manual step");
-    ok(!(JSON.parse(fs.readFileSync(path.join(cHome, "digest-data.json"), "utf8")).needs || []).some((x) => x.sid === "abcd1234") && JSON.parse(fs.readFileSync(path.join(cHome, "state.json"), "utf8")).archived.abcd1234 > 0, "the chat leaves the digest at once and stays gone");
+    ok(!(JSON.parse(fs.readFileSync(path.join(cHome, "digest-data.json"), "utf8")).needs || []).some((x) => x.sid === "abcd1234") && JSON.parse(fs.readFileSync(path.join(cHome, "state.json"), "utf8")).archived.abcd1234.at > 0, "the chat leaves the digest at once and stays gone");
     ok(arch.unarchive("abcd1234").ok && !JSON.parse(fs.readFileSync(path.join(cHome, "state.json"), "utf8")).archived.abcd1234 && fs.readFileSync(sf, "utf8") === sfText, "undo brings it back to the digest and still leaves the app files alone");
     // a chat listed on the page but missing from the question pack still gets a cost check; a truly unknown chat is a clean refusal, not a hang
+    // Resume avoided: archiving / marking deleted counts the chat's size once, undo takes it back, already-counted chats add nothing
+    const rvHome = path.join(dir, "avoid-home"); fs.mkdirSync(rvHome, { recursive: true });
+    const lists = () => fs.writeFileSync(path.join(rvHome, "digest-data.json"), JSON.stringify({ pack: [], needs: [{ sid: "aaaaaaa1", title: "A", ctxTokens: 300000, items: [] }], maybe: [{ sid: "bbbbbbb2", title: "B", ctxTokens: 120000 }], unclear: [{ sid: "ccccccc3", title: "C", ctxTokens: 50000 }], old: [{ sid: "ddddddd4", title: "D", ctxTokens: 0 }], continued: [] }));
+    lists();
+    fs.writeFileSync(path.join(rvHome, "state.json"), JSON.stringify({ lastRunAt: 1, firstSeen: {}, done: {}, dismissed: {}, flagged: {}, snoozed: {}, metrics: { runs: 1 }, handoffs: { ccccccc3: { ctx: 50000, note: 500, usedAt: 5 } }, history: [] }));
+    const av = dg2.archiveApi(rvHome), avTok = () => dg2.analyticsOf(JSON.parse(fs.readFileSync(path.join(rvHome, "state.json"), "utf8")), null);
+    const r1 = av.archive("aaaaaaa1");
+    ok(r1.ok && r1.tokens === 300000 && r1.how === "archived" && avTok().avoidedTokens === 300000 && avTok().archivedCount === 1, "archiving counts the chat's size once (300000)");
+    lists(); const r1b = av.archive("aaaaaaa1");
+    ok(r1b.ok && avTok().avoidedTokens === 300000, "archiving the same chat again never counts it twice");
+    lists(); const r2 = av.archive("bbbbbbb2", "deleted");
+    ok(r2.ok && r2.how === "deleted" && avTok().avoidedTokens === 420000 && avTok().deletedCount === 1 && avTok().archivedCount === 1, "'already deleted' counts too and is told apart (300000 + 120000, 1 archived, 1 deleted)");
+    lists(); const r3 = av.archive("ccccccc3");
+    ok(r3.ok && r3.tokens === 0 && r3.duplicate === true && avTok().avoidedTokens === 420000, "a chat already counted as a handoff note adds nothing here");
+    lists(); const r4 = av.archive("ddddddd4");
+    ok(r4.ok && r4.tokens === 0 && avTok().avoidedTokens === 420000, "a chat with no known size counts 0, not a guess");
+    ok(av.archive("zzzzzzzz").ok === false && av.archive("aaaaaaa1", "bogus").ok !== undefined, "an unknown chat is refused; an odd 'how' falls back to archived");
+    av.unarchive("bbbbbbb2");
+    ok(avTok().avoidedTokens === 300000 && avTok().deletedCount === 0, "undo takes the chat's tokens back out");
+    const stAv = JSON.parse(fs.readFileSync(path.join(rvHome, "state.json"), "utf8"));
+    ok(stAv.history.length >= 1 && stAv.history[stAv.history.length - 1].avoidedTokens === avTok().avoidedTokens && avTok().series[avTok().series.length - 1].avoidedTokens === 300000, "the graph history carries the new numbers and ends at today's total");
     const fbHome = path.join(dir, "fallback-home"); fs.mkdirSync(fbHome, { recursive: true });
     fs.writeFileSync(path.join(fbHome, "digest-data.json"), JSON.stringify({ pack: [], needs: [{ sid: "ffffffff", title: "Listed only", ago: "1 d ago", quote: "left something open", items: [] }] }));
     const fbApi = dg2.chatApi(fbHome, { bin: null });
