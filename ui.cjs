@@ -30,7 +30,7 @@ function idsOf(d) {
 }
 
 const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Session Digest</title>
+<title>Session Digest</title><link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 44'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2314b8a6'/%3E%3Cstop offset='1' stop-color='%230b5f58'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M11 2h18a9 9 0 0 1 9 9v16a9 9 0 0 1-9 9H19l-8 6v-6.4A9 9 0 0 1 2 27V11a9 9 0 0 1 9-9z' fill='url(%23g)'/%3E%3Ccircle cx='12.5' cy='13' r='3.6' fill='%23fff'/%3E%3Cpath d='M10.7 13l1.4 1.4 2.5-2.7' fill='none' stroke='%230b5f58' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3Crect x='19' y='11.5' width='12' height='3' rx='1.5' fill='%23fff'/%3E%3Ccircle cx='12.5' cy='21' r='3.1' fill='none' stroke='%23fff' stroke-opacity='.75' stroke-width='1.5'/%3E%3Crect x='19' y='19.5' width='9' height='3' rx='1.5' fill='%23fff' fill-opacity='.8'/%3E%3Ccircle cx='12.5' cy='28' r='0' fill='none'/%3E%3Crect x='12' y='26.5' width='16' height='3' rx='1.5' fill='%23fff' fill-opacity='.5'/%3E%3C/svg%3E">
 <style>
 /* Layout: one calm column. Header with the count, then one card per chat that needs you (name first, plain reason chip, one quote), everything secondary folded away. */
 :root{--bg:#f4f6f7;--card:#ffffff;--ink:#16222b;--mute:#5b6b76;--faint:#8a98a2;--line:#e1e6ea;--accent:#0c6b63;--accent-ink:#ffffff;--soft:#e8f2f1;
@@ -133,7 +133,7 @@ button.danger{background:var(--urgent);border-color:var(--urgent);color:#fff;fon
 .setf label{font-size:13.5px;color:var(--ink)}
 .setf input[type=time],.setf select{font:inherit;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:5px 8px;min-height:32px}
 .setf .hint{color:var(--faint);font-size:12.5px;margin:4px 0}
-.logo{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:9px;background:var(--accent);color:var(--accent-ink);font-weight:800;font-size:13px;margin-right:10px;vertical-align:3px;letter-spacing:-.02em}
+.logo{display:inline-block;width:38px;height:42px;margin-right:12px;vertical-align:-10px;filter:drop-shadow(0 2px 4px rgba(11,95,88,.3))}
 .tourov{position:fixed;inset:0;z-index:30}
 .tourhl{position:fixed;z-index:31;border-radius:12px;box-shadow:0 0 0 9999px rgba(8,16,20,.62);outline:2px solid var(--accent);transition:all .25s;pointer-events:none}
 .tourbox{position:fixed;z-index:32;left:50%;transform:translateX(-50%);bottom:22px;width:min(460px,calc(100vw - 24px));background:var(--card);color:var(--ink);border:1px solid var(--accent);border-radius:14px;padding:16px 18px;box-shadow:0 10px 40px rgba(0,0,0,.35)}
@@ -209,7 +209,7 @@ body.lock{overflow:hidden}
 @media (max-width:520px){.hero .n{font-size:34px}.card .hd{flex-wrap:wrap}.tile .tn{font-size:26px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body><div class="wrap">
-<header><div class="t"><h1><span class="logo" aria-hidden="true">SD</span>Session Digest</h1><div class="when" id="when"></div></div>
+<header><div class="t"><h1><svg class="logo" viewBox="0 0 40 44" width="38" height="42" aria-hidden="true" focusable="false"><defs><linearGradient id='lg' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#14b8a6'/><stop offset='1' stop-color='#0b5f58'/></linearGradient></defs><path d='M11 2h18a9 9 0 0 1 9 9v16a9 9 0 0 1-9 9H19l-8 6v-6.4A9 9 0 0 1 2 27V11a9 9 0 0 1 9-9z' fill='url(#lg)'/><circle cx='12.5' cy='13' r='3.6' fill='#fff'/><path d='M10.7 13l1.4 1.4 2.5-2.7' fill='none' stroke='#0b5f58' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/><rect x='19' y='11.5' width='12' height='3' rx='1.5' fill='#fff'/><circle cx='12.5' cy='21' r='3.1' fill='none' stroke='#fff' stroke-opacity='.75' stroke-width='1.5'/><rect x='19' y='19.5' width='9' height='3' rx='1.5' fill='#fff' fill-opacity='.8'/><circle cx='12.5' cy='28' r='0' fill='none'/><rect x='12' y='26.5' width='16' height='3' rx='1.5' fill='#fff' fill-opacity='.5'/></svg>Session Digest</h1><div class="when" id="when"></div></div>
 <div class="tools"><button id="tourbtn" title="A one-minute walkthrough of this page">Take the tour</button><button id="refresh">Refresh</button><button id="close">Close</button></div></header>
 <p class="intro">Your earlier Claude chats, checked for work you left unfinished, plus old project copies (worktrees) they left on this laptop. It only reads; nothing changes unless you press a button.</p>
 <div id="err"></div><div id="main"><div class="sub">Loading...</div></div>
