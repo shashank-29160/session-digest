@@ -54,7 +54,7 @@ No restart is needed; the schedule reads the new rules at its next check. At ins
 | Tick things | Tick the box in the page. Or `node digest.cjs done 1 3` / `skip 2` / `wrong 5` |
 | Ask Claude about one chat | Page > **Ask Claude** on that chat: 5-line explanation under Details, your own question, follow-ups. Shows the token cost before Send; every call is counted in Analytics. Advice only: it never ticks or deletes anything |
 | Ask Claude about all unclear chats | Page > Worth a look > **Ask Claude about all unclear chats** (cost first, needs a confirm) |
-| Archive a chat | Page > **Archive** on that chat (asks first): hides it here for good, Undo brings it back. The Claude app is not changed (outside edits are ignored by the app), so archive it there too if wanted. Never deletes |
+| Archive a chat | Page > **Archive** on that chat (asks first): hides it here and lists it under **Archived chats**, where **Unarchive** brings it back (also counts the chat size as *Resume avoided* in Analytics). The Claude app is not changed (outside edits are ignored by the app), so archive it there too if wanted. Never deletes |
 | Open a chat or a restart note in the Claude app | Details > **Open this chat in Claude app** / **Open in Claude app** (new chat, text pre-filled, never sent for you) |
 | See what the tool saved you | Page > **Analytics** (tokens saved = estimate, counted only when a new chat started from a note; space freed = measured; Ask Claude tokens = reported usage or labelled estimate) |
 | Restart an old chat cheaply | Copy the restart prompt from its Details, paste it in a **new** chat |
