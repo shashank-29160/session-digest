@@ -41,7 +41,7 @@ const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta n
 --urgent:#ff8a80;--urgent-bg:#35191a;--work:#f0b95a;--work-bg:#33270f;--info:#a9bccb;--info-bg:#1d2a34;--ok:#59d38f;--shadow:none;color-scheme:dark}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;-webkit-font-smoothing:antialiased}
-.wrap{max-width:780px;margin:0 auto;padding:22px max(16px,env(safe-area-inset-right,0px)) 72px max(16px,env(safe-area-inset-left,0px))}
+.wrap{max-width:1140px;margin:0 auto;padding:22px max(16px,env(safe-area-inset-right,0px)) 72px max(16px,env(safe-area-inset-left,0px))}
 header{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap}
 header .t{flex:1;min-width:200px}
 h1{font-size:22px;line-height:1.2;margin:0;letter-spacing:-.01em}
@@ -177,15 +177,26 @@ h2[id]{scroll-margin-top:56px}
 .arch button{margin-left:6px}
 .btnlink{display:inline-block;font-size:13px;color:var(--accent-ink);background:var(--accent);border-radius:8px;padding:6px 12px;text-decoration:none;font-weight:600}
 .hdbtns{display:flex;gap:4px;flex:none}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:0 0 8px}
+.stats{display:grid;grid-template-columns:1fr;gap:10px;margin:0 0 8px}
+#main{display:grid;grid-template-columns:minmax(0,1fr) 300px;column-gap:28px;align-items:start}
+#main>*{grid-column:1;min-width:0}
+#main>.topbar{grid-column:1/-1;grid-row:1}
+#main>.colside{grid-column:2;grid-row:2/span 80;position:sticky;top:14px;align-self:start;max-height:calc(100vh - 28px);overflow:auto;padding-right:2px}
+.colside h2{margin-top:0!important}
+.colside .stat .spk{max-width:100%}
+.colside .secsub{font-size:13px}
+@media (max-width:980px){#main{display:block}#main>.colside{position:static;max-height:none;overflow:visible}}
 .stat{position:relative;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;box-shadow:var(--shadow);outline:none}
-.stat:hover,.stat:focus-within{border-color:var(--accent)}
+.stat:hover,.stat.open{border-color:var(--accent)}.stat{cursor:pointer}
 .stat .tn{display:block;font-size:28px;line-height:1.1;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .stat .tl{display:block;font-size:13px;color:var(--mute);margin-top:2px}
 .stat .ts{display:block;font-size:12.5px;color:var(--faint);margin-top:2px;min-height:34px}
 .stat .mini{display:block;width:100%;height:46px;margin-top:6px}
-.stat .pop{position:fixed;z-index:40;left:50%;top:50%;width:min(760px,calc(100vw - 28px));max-height:calc(100vh - 28px);overflow:auto;background:var(--card);border:1px solid var(--accent);border-radius:18px;padding:22px 26px 20px;box-shadow:0 0 0 100vmax rgba(8,16,20,.5),0 24px 70px rgba(0,0,0,.4);opacity:0;visibility:hidden;transform:translate(-50%,-48%) scale(.9);transition:opacity .22s ease,transform .22s ease,visibility .22s;pointer-events:none}
-.stat:hover .pop,.stat:focus-within .pop{opacity:1;visibility:visible;transform:translate(-50%,-50%) scale(1)}
+.stat .pop{position:fixed;z-index:40;left:50%;top:50%;width:min(760px,calc(100vw - 28px));max-height:calc(100vh - 28px);overflow:auto;background:var(--card);border:1px solid var(--accent);border-radius:18px;padding:22px 26px 20px;box-shadow:0 24px 70px rgba(0,0,0,.4);overscroll-behavior:contain;opacity:0;visibility:hidden;transform:translate(-50%,-48%) scale(.9);transition:opacity .22s ease,transform .22s ease,visibility .22s;pointer-events:auto;cursor:default}
+.stat.open .pop{opacity:1;visibility:visible;transform:translate(-50%,-50%) scale(1)}
+.statbd{position:fixed;inset:0;z-index:39;background:rgba(8,16,20,.5);opacity:0;visibility:hidden;transition:opacity .22s}
+.statbd.on{opacity:1;visibility:visible}
+.pop .xbtn{position:absolute;top:10px;right:12px;font-size:20px;line-height:1;padding:2px 10px;min-height:0;color:var(--mute)}
 .pop .ph1{display:flex;align-items:baseline;justify-content:space-between;gap:14px;flex-wrap:wrap}
 .pop .ph1 b{font-size:20px;letter-spacing:-.01em}
 .pop .ph1 .pv{font-size:34px;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums;color:var(--accent)}
@@ -294,16 +305,19 @@ function spark(series,key,big,fmt){
 }
 function statTile(title,value,sub,key,fmt,note,longSub){
   var s=(analytics&&analytics.series)||[];
-  return '<div class="stat" tabindex="0"><span class="tn">'+esc(value)+'</span><span class="tl">'+esc(title)+'</span><span class="ts">'+sub+'</span>'+spark(s,key,false,fmt)+'<span class="hintline">Hover for the graph</span><div class="pop" role="img" aria-label="'+esc(title)+' over time"><div class="ph1"><b>'+esc(title)+'</b><span class="pv">'+esc(value)+'</span></div><div class="psub">'+esc(longSub||'')+'</div>'+spark(s,key,true,fmt)+((s.length<2||!s.some(function(p){return (p[key]||0)>0;}))?'<div class="empty">Nothing counted yet. This graph fills in as you use Session Digest; each dot is one digest run or action.</div>':'<div class="empty">Each dot is one digest run or action. Hover a dot for its value.</div>')+'<div class="ph"><b>How this is counted:</b> '+esc(note)+'</div></div></div>';
+  return '<div class="stat" tabindex="0"><span class="tn">'+esc(value)+'</span><span class="tl">'+esc(title)+'</span><span class="ts">'+sub+'</span>'+spark(s,key,false,fmt)+'<span class="hintline">Hover or tap for the graph</span><div class="pop" role="dialog" aria-label="'+esc(title)+' over time"><button class="xbtn" aria-label="Close graph">&times;</button><div class="ph1"><b>'+esc(title)+'</b><span class="pv">'+esc(value)+'</span></div><div class="psub">'+esc(longSub||'')+'</div>'+spark(s,key,true,fmt)+((s.length<2||!s.some(function(p){return (p[key]||0)>0;}))?'<div class="empty">Nothing counted yet. This graph fills in as you use Session Digest; each dot is one digest run or action.</div>':'<div class="empty">Each dot is one digest run or action. Hover a dot for its value.</div>')+'<div class="ph"><b>How this is counted:</b> '+esc(note)+'</div></div></div>';
 }
 function statsSection(){
   var a=analytics; if(!a)return '';
-  var h='<h2 id="stats" style="margin-top:22px">Analytics</h2><div class="secsub">What Session Digest has saved you. It updates after every digest run and when you press Refresh. Hover (or tap) a card to open its graph in the middle of the screen.</div><div class="stats">';
+  var h='<h2 id="stats">Analytics</h2><div class="secsub">What Session Digest has saved you. Updates after every digest run and Refresh. Hover or tap a card for its graph.</div><div class="stats">';
   h+=statTile('Tokens saved',fmtTok(a.tokensSaved),a.handoffsUsed+' of '+a.handoffsWritten+' short notes used to start a new chat instead of resuming an old one (estimate)','tokensSaved',fmtTok,a.notes.tokens,'Tokens you did not have to re-read, because a new chat started from a short note instead of resuming an old, large one.');
   h+=statTile('Disk space freed',fmtB0(a.bytesFreed),a.worktreesRemoved+' old worktree'+(a.worktreesRemoved===1?'':'s')+' removed'+(a.freeableBytes?' - '+esc(a.freeable)+' more can be freed now':''),'bytesFreed',fmtB0,a.notes.space,'Disk space freed by removing old worktrees (project copies) from this page. Branches and commits are kept.');
   h+=statTile('Ask Claude tokens used',fmtTok(a.askTokens),a.askCalls+' question'+(a.askCalls===1?'':'s')+' asked'+(a.askCalls?' - '+a.askReal+' with usage reported by Claude, '+(a.askCalls-a.askReal)+' estimated':'')+'. Costs you tokens, so it is shown against the savings.','askTokens',fmtTok,a.notes.ask,'Tokens Claude used to answer your questions about chats. Shown next to the savings so you can see the trade-off.');
   return h+'</div><div class="statnote">'+(a.since?'Graphs start '+esc(fmtDate(a.since))+' and fill in as you use the tool. ':'')+'Numbers here are counted once, at the moment the thing happens; nothing is guessed except where it says estimate.</div>';
 }
+var statOpenEl=null,statT=null;
+function statClose(){clearTimeout(statT);if(statOpenEl){statOpenEl.classList.remove('open');statOpenEl=null;}var b=document.getElementById('statbd');if(b)b.className='statbd';}
+function statShow(el){clearTimeout(statT);if(statOpenEl===el)return;if(statOpenEl)statOpenEl.classList.remove('open');statOpenEl=el;el.classList.add('open');var b=document.getElementById('statbd');if(!b){b=document.createElement('div');b.id='statbd';document.body.appendChild(b);}b.className='statbd on';}
 function fmtB0(b){return b>0?fmtB(b):'0 MB';}
 function fold(key,title,n,hint,inner,openDefault){
   if(!n)return '';
@@ -391,6 +405,7 @@ function setSection(){
   return h+'</div>';
 }
 function render(){
+  statClose();
   var d=data, m=document.getElementById('main');
   if(!d){m.innerHTML='<div class="sub">No digest yet. Press Refresh.</div>';return;}
   document.getElementById('when').textContent=d.when||'';
@@ -400,10 +415,10 @@ function render(){
   (d.banners||[]).forEach(function(b){h+='<div class="alert">'+esc(b)+'</div>';});
   var sessionsLeft=(d.needs||[]).filter(function(x){return x.items.some(function(i){return !ticked[i.id];});}).length;
   var wl=d.worktrees||[], wsafe=wl.filter(function(w){return w.removable;}), st=settings;
-  h+=statsSection();
-  h+='<div class="tiles"><a class="tile '+(sessionsLeft?'warn':'good')+'" href="#needs"><span class="tn">'+sessionsLeft+'</span><span class="tl">'+(sessionsLeft===1?'chat needs you':'chats need you')+(sessionsLeft?' (see below)':' - all clear')+'</span></a>'+
+  var statsHtml=statsSection();
+  h+='<div class="topbar"><div class="tiles"><a class="tile '+(sessionsLeft?'warn':'good')+'" href="#needs"><span class="tn">'+sessionsLeft+'</span><span class="tl">'+(sessionsLeft===1?'chat needs you':'chats need you')+(sessionsLeft?' (see below)':' - all clear')+'</span></a>'+
     '<a class="tile '+(wsafe.length?'warn':'good')+'" href="#wt"><span class="tn">'+(wsafe.length?fmtB(d.wtSafeBytes||0):'0 MB')+'</span><span class="tl">'+(wsafe.length?'to free: '+wsafe.length+' old worktree'+(wsafe.length===1?'':'s')+' safe to remove':'nothing to clean up')+'</span></a>'+
-    (st?'<a class="tile" href="#notif"><span class="tn">'+(st.notify==='off'?'Off':esc((st.times||[]).join(' / ')))+'</span><span class="tl">'+(st.notify==='off'?'notifications are off':'when you are notified')+'</span></a>':'')+'</div>';
+    (st?'<a class="tile" href="#notif"><span class="tn">'+(st.notify==='off'?'Off':esc((st.times||[]).join(' / ')))+'</span><span class="tl">'+(st.notify==='off'?'notifications are off':'when you are notified')+'</span></a>':'')+'</div></div><aside class="colside">'+statsHtml+'</aside>';
   h+='<nav class="jump" aria-label="Jump to a section"><a href="#stats">Analytics</a><a href="#needs">Needs you</a>'+(wl.length?'<a href="#wt">Free up space</a>':'')+'<a href="#look">Worth a look</a>'+(st?'<a href="#notif">Notifications</a>':'')+'</nav>';
   h+='<div class="sub">'+esc(d.summary||'')+'</div>'+impactLine(d);
   if(total){h+='<div class="bar"><i style="width:'+Math.round((total-left)/total*100)+'%"></i></div><div class="sub">'+(total-left)+' of '+total+' items ticked</div>';}
@@ -470,10 +485,18 @@ function startPoll(){
 }
 function apply(r){var firstLoad=!data;syncForm();data=r.data;if(r.tourDone===false)tourDone=false;settings=r.settings||settings;analytics=r.analytics||analytics;(function(t){Object.keys(t||{}).forEach(function(k){if(!(chatJob[k]&&chatJob[k].state==='running'))chatThreads[k]=t[k];});})(r.threads);ticked=r.ticked||{};reviews=r.reviews||{};review=r.review||{state:'idle'};render();showErr('');if(review.state==='running')startPoll();if(firstLoad&&!tourDone&&tourStep<0){tourDone=true;api('/api/tour/done',{}).catch(function(){});setTimeout(tourStart,400);}}
 function load(){return api('/api/data').then(apply).catch(function(e){showErr('Could not load the digest: '+e.message);});}
-document.addEventListener('keydown',function(e){if(tourStep<0)return;if(e.key==='Escape')tourEnd();else if(e.key==='ArrowRight'||e.key==='Enter'){if(e.target&&e.target.tagName==='BUTTON'&&e.key==='Enter')return;tourGo(tourStep+1);}else if(e.key==='ArrowLeft')tourGo(tourStep-1);});
+document.addEventListener('mouseover',function(e){
+  var t=e.target; if(!t||!t.closest)return; var st=t.closest('.stat');
+  if(st){if(!statOpenEl){clearTimeout(statT);statT=setTimeout(function(){statShow(st);},120);}else if(st===statOpenEl)clearTimeout(statT);return;}
+  clearTimeout(statT); if(statOpenEl)statT=setTimeout(statClose,500);
+});
+document.addEventListener('keydown',function(e){if(statOpenEl&&e.key==='Escape'){statClose();return;}if(tourStep<0)return;if(e.key==='Escape')tourEnd();else if(e.key==='ArrowRight'||e.key==='Enter'){if(e.target&&e.target.tagName==='BUTTON'&&e.key==='Enter')return;tourGo(tourStep+1);}else if(e.key==='ArrowLeft')tourGo(tourStep-1);});
 document.addEventListener('input',function(e){var t=e.target;if(!t||!t.getAttribute)return;var sid=t.getAttribute('data-draft');if(!sid)return;chatDraft[sid]=t.value;var b=document.getElementById('send-'+sid);if(b&&(chatJob[sid]||{}).state!=='running')b.textContent=sendLabel(sid);clearTimeout(chatTimer[sid]);chatTimer[sid]=setTimeout(function(){fetchInfo(sid);},450);});
 document.addEventListener('toggle',function(e){var k=e.target&&e.target.getAttribute&&e.target.getAttribute('data-key');if(k)opened[k]=e.target.open;},true);
 document.addEventListener('click',function(e){
+  if(e.target&&e.target.id==='statbd'){statClose();return;}
+  if(e.target&&e.target.closest&&e.target.closest('.xbtn')){statClose();return;}
+  var stc=e.target&&e.target.closest?e.target.closest('.stat'):null; if(stc&&!e.target.closest('.pop')){if(statOpenEl===stc)statClose();else statShow(stc);return;}
   var tr=e.target.closest('[data-tour],#tourbtn');
   if(tr){var ta=tr.getAttribute('data-tour');if(tr.id==='tourbtn'){tourStart();return;}if(ta==='skip'){tourEnd();return;}if(ta==='back'){tourGo(tourStep-1);return;}if(ta==='next'){tourGo(tourStep+1);return;}}
   var el=e.target.closest('[data-act],[data-copy],[data-pn],[data-explain],[data-arch],[data-arch-yes],[data-arch-no],[data-chat-send],[data-chat-copy],[data-wt],[data-st],#ask,#refresh,#close'); if(!el)return;
