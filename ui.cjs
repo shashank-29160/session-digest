@@ -258,8 +258,10 @@ function msgHtml(m){
 function composeHtml(sid){
   var i=chatInfo[sid], job=chatJob[sid]||{state:'idle'}, msgs=chatThreads[sid]||[], draft=chatDraft[sid]||'', run=job.state==='running';
   var h='<div class="compose"><textarea data-draft="'+esc(sid)+'" maxlength="1000" rows="2" placeholder="'+esc(msgs.length?'Ask a follow-up, for example: explain that more simply':'Optional: ask something specific. Leave it empty for a short 5-line explanation.')+'"'+(run?' disabled':'')+'>'+esc(draft)+'</textarea><div class="crow">';
-  if(i&&i.ok&&i.mode!=='claude'){
-    h+='<span class="tokest">'+(i.mode==='login'?'The claude command is installed but not signed in (run claude auth login once).':'The claude command was not found here.')+' Copy the question and paste it into any Claude chat.</span><button data-chat-copy="'+esc(sid)+'">Copy question</button>';
+  if(i&&!i.ok){
+    h+='<span class="tokest">Could not check this chat ('+esc(i.error||'no answer')+'). Press Refresh at the top, then try again.</span><button data-chat-retry="'+esc(sid)+'">Try again</button>';
+  }else if(i&&i.ok&&i.mode!=='claude'){
+    h+='<span class="tokest">'+(i.mode==='login'?'The claude command is installed but not signed in (run claude auth login once).':'The claude command was not found here.')+' Copy the question and paste it into any Claude chat.</span><button class="primary" data-chat-copy="'+esc(sid)+'">Explain this chat: copy the question</button>';
   }else{
     h+='<button class="primary" id="send-'+esc(sid)+'" data-chat-send="'+esc(sid)+'"'+(run||!i?' disabled':'')+'>'+esc(run?'Asking Claude...':sendLabel(sid))+'</button><span class="tokest" id="tk-'+esc(sid)+'">'+tokText(sid)+'</span>';
   }
@@ -271,7 +273,8 @@ function tokText(sid){var i=chatInfo[sid];return i&&i.ok?'Costs about '+fmtTok(i
 function chatInner(sid){var h='';(chatThreads[sid]||[]).forEach(function(m){h+=msgHtml(m);});if(chatOpen[sid])h+=composeHtml(sid);return h;}
 function chatBlock(sid){return '<div class="chat" id="chat-'+esc(sid)+'">'+chatInner(sid)+'</div>';}
 function drawChat(sid){var e=document.getElementById('chat-'+sid);if(e)e.innerHTML=chatInner(sid);}
-function fetchInfo(sid){return api('/api/chat/info',{sid:sid,text:chatDraft[sid]||''}).then(function(r){chatInfo[sid]=r;var t=document.getElementById('tk-'+sid),b=document.getElementById('send-'+sid);if(t&&r.ok)t.textContent=tokText(sid);if(b&&(chatJob[sid]||{}).state!=='running'){b.disabled=!r.ok;b.textContent=sendLabel(sid);}if(!document.getElementById('tk-'+sid))drawChat(sid);}).catch(function(){});}
+function fetchInfo(sid){var slow=setTimeout(function(){if(!chatInfo[sid]){chatInfo[sid]={ok:false,error:'it is taking too long'};drawChat(sid);}},20000);
+  return api('/api/chat/info',{sid:sid,text:chatDraft[sid]||''}).then(function(r){clearTimeout(slow);if(!r||!r.ok){chatInfo[sid]={ok:false,error:(r&&r.error)||'no answer'};drawChat(sid);return;}chatInfo[sid]=r;var t=document.getElementById('tk-'+sid),b=document.getElementById('send-'+sid);if(t&&r.ok)t.textContent=tokText(sid);if(b&&(chatJob[sid]||{}).state!=='running'){b.disabled=!r.ok;b.textContent=sendLabel(sid);}if(!document.getElementById('tk-'+sid))drawChat(sid);}).catch(function(e){clearTimeout(slow);chatInfo[sid]={ok:false,error:'the page could not reach Session Digest ('+((e&&e.message)||'error')+')'};drawChat(sid);});}
 function chatPoll(sid){
   clearInterval(chatPollT[sid]);
   chatPollT[sid]=setInterval(function(){api('/api/chat/view?sid='+encodeURIComponent(sid)).then(function(r){
@@ -493,7 +496,7 @@ document.addEventListener('click',function(e){
   var stc=e.target&&e.target.closest?e.target.closest('.stat'):null; if(stc){statShow(stc.getAttribute('data-stat'));return;}
   var tr=e.target.closest('[data-tour],#tourbtn');
   if(tr){var ta=tr.getAttribute('data-tour');if(tr.id==='tourbtn'){tourStart();return;}if(ta==='skip'){tourEnd();return;}if(ta==='back'){tourGo(tourStep-1);return;}if(ta==='next'){tourGo(tourStep+1);return;}}
-  var el=e.target.closest('[data-act],[data-copy],[data-pn],[data-explain],[data-arch],[data-arch-yes],[data-arch-no],[data-chat-send],[data-chat-copy],[data-wt],[data-st],#ask,#refresh,#close'); if(!el)return;
+  var el=e.target.closest('[data-act],[data-copy],[data-pn],[data-explain],[data-arch],[data-arch-yes],[data-arch-no],[data-chat-send],[data-chat-copy],[data-chat-retry],[data-wt],[data-st],#ask,#refresh,#close'); if(!el)return;
   syncForm(); // what was typed in the settings form survives any other click that redraws the page
   if(el.hasAttribute('data-st')){
     var sa=el.getAttribute('data-st');
@@ -550,6 +553,7 @@ document.addEventListener('click',function(e){
     api('/api/chat/send',{sid:ss,text:chatDraft[ss]||'',confirm:true}).then(function(){chatPoll(ss);}).catch(function(x){chatJob[ss]={state:'error',error:/409/.test(x.message)?'Could not start. Claude may not be signed in, or a question is already running.':'Could not send: '+x.message};drawChat(ss);});
     return;
   }
+  if(el.hasAttribute('data-chat-retry')){var rs=el.getAttribute('data-chat-retry');chatInfo[rs]=null;drawChat(rs);fetchInfo(rs);return;}
   if(el.hasAttribute('data-chat-copy')){
     var cc=el.getAttribute('data-chat-copy');
     api('/api/chat/info',{sid:cc,text:chatDraft[cc]||''}).then(function(r){var pt=r.prompt||'';(navigator.clipboard?navigator.clipboard.writeText(pt):Promise.reject()).then(function(){toast('Question copied. Paste it into any Claude chat.');},function(){window.prompt('Copy this:',pt);});});

@@ -672,6 +672,11 @@ ok(/data-tour="next"/.test(ui.PAGE) && /api\/tour\/done/.test(ui.PAGE) && /id="t
     ok(ar.ok && ar.app === "manual" && fs.readFileSync(sf, "utf8") === sfText && !fs.existsSync(path.join(cHome, "archive-backup")), "archive never touches the Claude app's files and says the app is a manual step");
     ok(!(JSON.parse(fs.readFileSync(path.join(cHome, "digest-data.json"), "utf8")).needs || []).some((x) => x.sid === "abcd1234") && JSON.parse(fs.readFileSync(path.join(cHome, "state.json"), "utf8")).archived.abcd1234 > 0, "the chat leaves the digest at once and stays gone");
     ok(arch.unarchive("abcd1234").ok && !JSON.parse(fs.readFileSync(path.join(cHome, "state.json"), "utf8")).archived.abcd1234 && fs.readFileSync(sf, "utf8") === sfText, "undo brings it back to the digest and still leaves the app files alone");
+    // a chat listed on the page but missing from the question pack still gets a cost check; a truly unknown chat is a clean refusal, not a hang
+    const fbHome = path.join(dir, "fallback-home"); fs.mkdirSync(fbHome, { recursive: true });
+    fs.writeFileSync(path.join(fbHome, "digest-data.json"), JSON.stringify({ pack: [], needs: [{ sid: "ffffffff", title: "Listed only", ago: "1 d ago", quote: "left something open", items: [] }] }));
+    const fbApi = dg2.chatApi(fbHome, { bin: null });
+    ok(fbApi.info("ffffffff", "").ok === true && fbApi.info("ffffffff", "").mode === "paste" && fbApi.info("gggggggg", "").ok === false, "a listed chat missing from the pack still gets its cost check; an unknown one is refused");
     // open in app link
     const lnk = dg2.appLink("Read x.md & go", dir);
     ok(lnk.startsWith("claude://code/new?q=Read%20x.md%20%26%20go&folder=") && !dg2.appLink("x".repeat(15000), dir) && !/folder=/.test(dg2.appLink("hi", path.join(dir, "does-not-exist"))), "the Claude app link is encoded, skips a missing folder, and is dropped when too long");

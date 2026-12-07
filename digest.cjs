@@ -779,7 +779,11 @@ function chatApi(home, opt = {}) {
   const cfg = () => readJson(path.join(home, "config.json"), {}) || {};
   const model = () => opt.model || cfg().reviewModel || "haiku";
   const bin = () => (opt.bin !== undefined ? opt.bin : rv.findClaude());
-  const card = (sid) => ((data() || {}).pack || []).find((c) => c.sid === sid) || null;
+  const card = (sid) => {
+    const d = data() || {}, c = (d.pack || []).find((x) => x.sid === sid); if (c) return c;
+    for (const k of ["needs", "maybe", "continued", "unclear", "old"]) { const x = (d[k] || []).find((y) => y.sid === sid); if (x) return { sid, group: k, title: x.title || "", ago: x.ago || "", first: x.quote || x.advice || x.first || "", recap: x.recap || "", lastText: x.lastText || "", items: (x.items || []).map((i) => (typeof i === "string" ? i : i.text || i.title || "")).filter(Boolean) }; }
+    return null;
+  };
   const mode = () => { const b = bin(); if (!b) return "paste"; const s = opt.signedIn ? opt.signedIn(b) : rv.signedIn(b); return s === false ? "login" : "claude"; };
   const view = (sid) => { const t = rv.loadThreads(home)[sid]; return { messages: t ? t.messages : [], job: jobs[sid] || { state: "idle" } }; };
   return {
