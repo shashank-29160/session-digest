@@ -184,13 +184,18 @@ h2[id]{scroll-margin-top:56px}
 .stat .tl{display:block;font-size:13px;color:var(--mute);margin-top:2px}
 .stat .ts{display:block;font-size:12.5px;color:var(--faint);margin-top:2px;min-height:34px}
 .stat .mini{display:block;width:100%;height:46px;margin-top:6px}
-.stat .pop{position:absolute;z-index:8;left:0;top:calc(100% - 6px);width:min(360px,calc(100vw - 32px));background:var(--card);border:1px solid var(--accent);border-radius:14px;padding:12px 14px;box-shadow:0 14px 40px rgba(0,0,0,.28);opacity:0;visibility:hidden;transform:scale(.82) translateY(-8px);transform-origin:top left;transition:opacity .22s ease,transform .22s ease,visibility .22s;pointer-events:none}
-.stats .stat:last-child .pop{left:auto;right:0;transform-origin:top right}
-.stat:hover .pop,.stat:focus-within .pop{opacity:1;visibility:visible;transform:none}
+.stat .pop{position:fixed;z-index:40;left:50%;top:50%;width:min(760px,calc(100vw - 28px));max-height:calc(100vh - 28px);overflow:auto;background:var(--card);border:1px solid var(--accent);border-radius:18px;padding:22px 26px 20px;box-shadow:0 0 0 100vmax rgba(8,16,20,.5),0 24px 70px rgba(0,0,0,.4);opacity:0;visibility:hidden;transform:translate(-50%,-48%) scale(.9);transition:opacity .22s ease,transform .22s ease,visibility .22s;pointer-events:none}
+.stat:hover .pop,.stat:focus-within .pop{opacity:1;visibility:visible;transform:translate(-50%,-50%) scale(1)}
+.pop .ph1{display:flex;align-items:baseline;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.pop .ph1 b{font-size:20px;letter-spacing:-.01em}
+.pop .ph1 .pv{font-size:34px;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums;color:var(--accent)}
+.pop .psub{color:var(--mute);font-size:14px;margin:4px 0 8px}
 .pop svg{display:block;width:100%;height:auto;margin-top:6px}
-.pop .ph{font-size:12.5px;color:var(--mute);margin-top:6px}
+.pop .ph{font-size:13.5px;color:var(--mute);margin-top:10px;border-top:1px solid var(--line);padding-top:10px}
+.pop .empty{color:var(--mute);font-size:14px;text-align:center;padding:6px 0 0}
+.stat .hintline{display:block;font-size:11.5px;color:var(--faint);margin-top:4px}
 .spk-line{fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
-.spk-area{fill:var(--accent);opacity:.14}.spk-dot{fill:var(--accent)}.spk-ax{fill:var(--faint);font-size:10px}.spk-grid{stroke:var(--line);stroke-width:1}
+.spk-area{fill:var(--accent);opacity:.14}.spk-dot{fill:var(--accent)}.spk-ax{fill:var(--mute);font-size:12px}.spk-grid{stroke:var(--line);stroke-width:1}
 .statnote{color:var(--faint);font-size:12.5px;margin:6px 0 0}
 @media (max-width:520px){.hero .n{font-size:34px}.card .hd{flex-wrap:wrap}.tile .tn{font-size:26px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -271,7 +276,7 @@ function chatPoll(sid){
 var STATLBL={tokensSaved:'tokens',bytesFreed:'bytes',askTokens:'tokens'};
 function fmtDate(t){try{return new Date(t).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});}catch(e){return '';}}
 function spark(series,key,big,fmt){
-  var W=big?340:160,H=big?150:46,L=big?46:2,R=big?8:2,T=big?10:4,B=big?24:4,n=series.length;
+  var W=big?640:160,H=big?300:46,L=big?70:2,R=big?16:2,T=big?16:4,B=big?38:4,n=series.length;
   if(!n)return '<svg class="mini" viewBox="0 0 '+W+' '+H+'"></svg>';
   var vals=series.map(function(p){return p[key]||0;}),mn=Math.min.apply(null,vals),mx=Math.max.apply(null,vals); if(mx===mn){mn=Math.min(mn,0);if(mx===mn)mx=mn+1;}
   var t0=series[0].at,t1=series[n-1].at,span=t1-t0;
@@ -281,21 +286,22 @@ function spark(series,key,big,fmt){
   var line=pts.map(function(q,i){return (i?'L':'M')+q[0].toFixed(1)+' '+q[1].toFixed(1);}).join(' ');
   var area=line+' L'+pts[n-1][0].toFixed(1)+' '+(H-B)+' L'+pts[0][0].toFixed(1)+' '+(H-B)+' Z';
   var svg='<svg class="'+(big?'':'mini')+'" viewBox="0 0 '+W+' '+H+'"'+(big?'':' preserveAspectRatio="none"')+' aria-hidden="true">';
-  if(big){svg+='<line class="spk-grid" x1="'+L+'" y1="'+Y(mx)+'" x2="'+(W-R)+'" y2="'+Y(mx)+'"/><line class="spk-grid" x1="'+L+'" y1="'+(H-B)+'" x2="'+(W-R)+'" y2="'+(H-B)+'"/><text class="spk-ax" x="'+(L-4)+'" y="'+(Y(mx)+3)+'" text-anchor="end">'+esc(fmt(mx))+'</text><text class="spk-ax" x="'+(L-4)+'" y="'+(H-B+3)+'" text-anchor="end">'+esc(fmt(mn))+'</text><text class="spk-ax" x="'+L+'" y="'+(H-6)+'">'+esc(fmtDate(t0))+'</text><text class="spk-ax" x="'+(W-R)+'" y="'+(H-6)+'" text-anchor="end">'+esc(n>1?fmtDate(t1):'now')+'</text>';}
+  if(big){for(var g=0;g<=3;g++){var gv=mn+(mx-mn)*g/3,gy=Y(gv);svg+='<line class="spk-grid" x1="'+L+'" y1="'+gy+'" x2="'+(W-R)+'" y2="'+gy+'"/><text class="spk-ax" x="'+(L-8)+'" y="'+(gy+4)+'" text-anchor="end">'+esc(fmt(Math.round(gv)))+'</text>';}
+    svg+='<text class="spk-ax" x="'+L+'" y="'+(H-10)+'">'+esc(fmtDate(t0))+'</text><text class="spk-ax" x="'+(W-R)+'" y="'+(H-10)+'" text-anchor="end">'+esc(n>1?fmtDate(t1):'now')+'</text>';}
   svg+='<path class="spk-area" d="'+area+'"/><path class="spk-line" d="'+line+'"/>';
-  if(big)pts.forEach(function(q,i){svg+='<circle class="spk-dot" cx="'+q[0].toFixed(1)+'" cy="'+q[1].toFixed(1)+'" r="'+(i===n-1?3.5:2.2)+'"><title>'+esc(fmtDate(series[i].at)+': '+fmt(series[i][key]||0))+'</title></circle>';});
+  if(big)pts.forEach(function(q,i){svg+='<circle class="spk-dot" cx="'+q[0].toFixed(1)+'" cy="'+q[1].toFixed(1)+'" r="'+(i===n-1?5:3)+'"><title>'+esc(fmtDate(series[i].at)+': '+fmt(series[i][key]||0))+'</title></circle>';});
   return svg+'</svg>';
 }
-function statTile(title,value,sub,key,fmt,note){
+function statTile(title,value,sub,key,fmt,note,longSub){
   var s=(analytics&&analytics.series)||[];
-  return '<div class="stat" tabindex="0"><span class="tn">'+esc(value)+'</span><span class="tl">'+esc(title)+'</span><span class="ts">'+sub+'</span>'+spark(s,key,false,fmt)+'<div class="pop" role="img" aria-label="'+esc(title)+' over time"><b>'+esc(title)+'</b>'+spark(s,key,true,fmt)+'<div class="ph">'+esc(note)+'</div></div></div>';
+  return '<div class="stat" tabindex="0"><span class="tn">'+esc(value)+'</span><span class="tl">'+esc(title)+'</span><span class="ts">'+sub+'</span>'+spark(s,key,false,fmt)+'<span class="hintline">Hover for the graph</span><div class="pop" role="img" aria-label="'+esc(title)+' over time"><div class="ph1"><b>'+esc(title)+'</b><span class="pv">'+esc(value)+'</span></div><div class="psub">'+esc(longSub||'')+'</div>'+spark(s,key,true,fmt)+((s.length<2||!s.some(function(p){return (p[key]||0)>0;}))?'<div class="empty">Nothing counted yet. This graph fills in as you use Session Digest; each dot is one digest run or action.</div>':'<div class="empty">Each dot is one digest run or action. Hover a dot for its value.</div>')+'<div class="ph"><b>How this is counted:</b> '+esc(note)+'</div></div></div>';
 }
 function statsSection(){
   var a=analytics; if(!a)return '';
-  var h='<h2 id="stats">Analytics</h2><div class="secsub">What Session Digest has saved you. It updates after every digest run and when you press Refresh. Hover (or tap) a graph to see it bigger.</div><div class="stats">';
-  h+=statTile('Tokens saved',fmtTok(a.tokensSaved),a.handoffsUsed+' of '+a.handoffsWritten+' short notes used to start a new chat instead of resuming an old one (estimate)','tokensSaved',fmtTok,a.notes.tokens);
-  h+=statTile('Disk space freed',fmtB0(a.bytesFreed),a.worktreesRemoved+' old worktree'+(a.worktreesRemoved===1?'':'s')+' removed'+(a.freeableBytes?' - '+esc(a.freeable)+' more can be freed now':''),'bytesFreed',fmtB0,a.notes.space);
-  h+=statTile('Ask Claude tokens used',fmtTok(a.askTokens),a.askCalls+' question'+(a.askCalls===1?'':'s')+' asked'+(a.askCalls?' - '+a.askReal+' with usage reported by Claude, '+(a.askCalls-a.askReal)+' estimated':'')+'. Costs you tokens, so it is shown against the savings.','askTokens',fmtTok,a.notes.ask);
+  var h='<h2 id="stats" style="margin-top:22px">Analytics</h2><div class="secsub">What Session Digest has saved you. It updates after every digest run and when you press Refresh. Hover (or tap) a card to open its graph in the middle of the screen.</div><div class="stats">';
+  h+=statTile('Tokens saved',fmtTok(a.tokensSaved),a.handoffsUsed+' of '+a.handoffsWritten+' short notes used to start a new chat instead of resuming an old one (estimate)','tokensSaved',fmtTok,a.notes.tokens,'Tokens you did not have to re-read, because a new chat started from a short note instead of resuming an old, large one.');
+  h+=statTile('Disk space freed',fmtB0(a.bytesFreed),a.worktreesRemoved+' old worktree'+(a.worktreesRemoved===1?'':'s')+' removed'+(a.freeableBytes?' - '+esc(a.freeable)+' more can be freed now':''),'bytesFreed',fmtB0,a.notes.space,'Disk space freed by removing old worktrees (project copies) from this page. Branches and commits are kept.');
+  h+=statTile('Ask Claude tokens used',fmtTok(a.askTokens),a.askCalls+' question'+(a.askCalls===1?'':'s')+' asked'+(a.askCalls?' - '+a.askReal+' with usage reported by Claude, '+(a.askCalls-a.askReal)+' estimated':'')+'. Costs you tokens, so it is shown against the savings.','askTokens',fmtTok,a.notes.ask,'Tokens Claude used to answer your questions about chats. Shown next to the savings so you can see the trade-off.');
   return h+'</div><div class="statnote">'+(a.since?'Graphs start '+esc(fmtDate(a.since))+' and fill in as you use the tool. ':'')+'Numbers here are counted once, at the moment the thing happens; nothing is guessed except where it says estimate.</div>';
 }
 function fmtB0(b){return b>0?fmtB(b):'0 MB';}
@@ -394,10 +400,11 @@ function render(){
   (d.banners||[]).forEach(function(b){h+='<div class="alert">'+esc(b)+'</div>';});
   var sessionsLeft=(d.needs||[]).filter(function(x){return x.items.some(function(i){return !ticked[i.id];});}).length;
   var wl=d.worktrees||[], wsafe=wl.filter(function(w){return w.removable;}), st=settings;
+  h+=statsSection();
   h+='<div class="tiles"><a class="tile '+(sessionsLeft?'warn':'good')+'" href="#needs"><span class="tn">'+sessionsLeft+'</span><span class="tl">'+(sessionsLeft===1?'chat needs you':'chats need you')+(sessionsLeft?' (see below)':' - all clear')+'</span></a>'+
     '<a class="tile '+(wsafe.length?'warn':'good')+'" href="#wt"><span class="tn">'+(wsafe.length?fmtB(d.wtSafeBytes||0):'0 MB')+'</span><span class="tl">'+(wsafe.length?'to free: '+wsafe.length+' old worktree'+(wsafe.length===1?'':'s')+' safe to remove':'nothing to clean up')+'</span></a>'+
     (st?'<a class="tile" href="#notif"><span class="tn">'+(st.notify==='off'?'Off':esc((st.times||[]).join(' / ')))+'</span><span class="tl">'+(st.notify==='off'?'notifications are off':'when you are notified')+'</span></a>':'')+'</div>';
-  h+='<nav class="jump" aria-label="Jump to a section"><a href="#needs">Needs you</a>'+(wl.length?'<a href="#wt">Free up space</a>':'')+'<a href="#stats">Analytics</a><a href="#look">Worth a look</a>'+(st?'<a href="#notif">Notifications</a>':'')+'</nav>';
+  h+='<nav class="jump" aria-label="Jump to a section"><a href="#stats">Analytics</a><a href="#needs">Needs you</a>'+(wl.length?'<a href="#wt">Free up space</a>':'')+'<a href="#look">Worth a look</a>'+(st?'<a href="#notif">Notifications</a>':'')+'</nav>';
   h+='<div class="sub">'+esc(d.summary||'')+'</div>'+impactLine(d);
   if(total){h+='<div class="bar"><i style="width:'+Math.round((total-left)/total*100)+'%"></i></div><div class="sub">'+(total-left)+' of '+total+' items ticked</div>';}
   if(!(d.needs||[]).length||(total&&!left)){h+='<div class="card clear"><b>All clear</b>Nothing is waiting on you.</div>';}
@@ -409,7 +416,6 @@ function render(){
   }
   var maybe=(d.maybe||[]).map(function(i){var t=ticked[i.id];return '<div class="li'+(t?' ticked':'')+'"><input type="checkbox" aria-label="Hide" data-act="done" data-id="'+esc(i.id)+'"'+(t?' checked':'')+'><div><span class="nm">'+esc(i.title)+'</span><span class="meta">'+esc(i.ago)+'</span> '+askBtn(i.sid)+'<span class="sm">'+esc(i.quote)+'</span>'+takeInline(i.sid)+archBar(i.sid)+(chatOpen[i.sid]||(chatThreads[i.sid]||[]).length?chatBlock(i.sid):'')+'</div></div>';}).join('');
   h+=wtSection(d);
-  h+=statsSection();
   h+='<h2 id="look">Worth a look</h2><div class="secsub">Lower-certainty finds. Open a group to see them; none of these need action today.</div><div class="btns" style="margin:0 0 10px"><button id="ask" title="Ask Claude to look at every unclear chat at once. Nothing is sent until you confirm.">Ask Claude about all unclear chats</button></div><div id="panel">'+panelHtml()+'</div>';
   h+=fold('maybe','Maybe open',(d.maybe||[]).length,'guessed from wording only',maybe,false);
   var old=(d.old||[]).map(function(x){return '<div class="li"><div><span class="nm">'+esc(x.title)+'</span><span class="meta">'+esc(x.ago)+'</span> '+(x.sid?askBtn(x.sid):'')+'<span class="sm">'+esc(x.advice)+'</span>'+(x.sid?archBar(x.sid)+(chatOpen[x.sid]||(chatThreads[x.sid]||[]).length?chatBlock(x.sid):''):'')+'</div></div>';}).join('');
