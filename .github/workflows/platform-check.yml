@@ -49,3 +49,57 @@ jobs:
           kill $UIPID || true
           node install.cjs --remove
           ls -la "$HOME/Library/LaunchAgents" || true
+
+  update-path:
+    # a person who installed an OLDER version updates to this one: settings and ticks must survive, program files must be replaced
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install an older version, change settings, then update to this one
+        shell: bash
+        run: |
+          set -ex
+          export HOME="$RUNNER_TEMP/uphome"
+          export USERPROFILE="$HOME"
+          mkdir -p "$HOME/.claude/projects"
+          git config --global user.email ci@example.com
+          git config --global user.name ci
+          NEW="$GITHUB_WORKSPACE"
+          OLD="$RUNNER_TEMP/old-version"
+          git worktree add "$OLD" 2dcc3a9
+          BIN="$HOME/.claude/session-digest/bin"
+          # 1. old version, with the person's own settings
+          (cd "$OLD" && node install.cjs --apply --times 09:00,19:00 --notify needs --weekdays on --folder "$HOME/SD")
+          node "$BIN/digest.cjs" run
+          node "$BIN/digest.cjs" settings > before.txt; cat before.txt
+          grep -q "19:00" before.txt
+          cmp "$OLD/scan.cjs" "$BIN/scan.cjs"
+          # 2. update to this version with NO flags (what the README tells people to do)
+          (cd "$NEW" && node install.cjs --apply)
+          node "$BIN/digest.cjs" settings > after.txt; cat after.txt
+          # settings kept
+          grep -q "19:00" after.txt
+          grep -qi "needs" after.txt
+          # program files replaced by the new ones
+          cmp "$NEW/scan.cjs" "$BIN/scan.cjs"
+          cmp "$NEW/digest.cjs" "$BIN/digest.cjs"
+          cmp "$NEW/ui.cjs" "$BIN/ui.cjs"
+          # still works after the update
+          node "$BIN/digest.cjs" run
+          node "$BIN/digest.cjs" status
+          # updating twice changes nothing
+          (cd "$NEW" && node install.cjs --apply)
+          node "$BIN/digest.cjs" settings > again.txt
+          diff after.txt again.txt
+          if [ "$RUNNER_OS" = "macOS" ]; then test "$(ls "$HOME/Library/LaunchAgents" | grep -c session-digest)" = "1"; fi
+          (cd "$NEW" && node install.cjs --remove)
