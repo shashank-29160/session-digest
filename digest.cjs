@@ -246,7 +246,7 @@ function staleCopyWarning() {
   try {
     const src = JSON.parse(fs.readFileSync(path.join(__dirname, "source.json"), "utf8")).dir;
     for (const f of ["scan.cjs", "digest.cjs", "ui.cjs", "review.cjs"]) if (fs.readFileSync(path.join(src, f), "utf8") !== fs.readFileSync(path.join(__dirname, f), "utf8"))
-      return "A newer version of Session Digest is available: run `node install.cjs --apply` from the source folder to update.";
+      return "A newer version of Session Digest is available. To update, copy and run this in any terminal: node \"" + path.join(src, "install.cjs") + "\" --apply";
   } catch { /* not an installed copy, or the source is gone */ }
   return "";
 }
