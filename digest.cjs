@@ -525,7 +525,9 @@ function run(opt) {
     ...continued.map((x) => packOf(x, "continued", { into: contBy.get(x.id).title })),
     ...resume.slice(0, 15).map((x) => packOf(x, "old")), // only for the per-chat button; the "ask about all" review never includes them
   ].filter((c, i, a) => a.findIndex((y) => y.sid === c.sid) === i);
-  const digestData = { impact: impactOf(state), wtPaths, wtBytes: wtAllBytes, wtSafeBytes, pack, when: `${ls.day} ${ls.clock}`, summary, banners, needs, maybe: maybeList, continued: contList, old: oldList, worktrees: wtList, worktreesSafe: wtSafe, unsaved: unsavedList, unclear: unclearList, done: doneList, footer };
+  // chats archived here (newest first): kept in their own list so a mistake can be undone
+  const archivedList = Object.entries(state.archived).filter(([, v]) => v && typeof v === "object").sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, 100).map(([sid, v]) => { const c = scanned.out.find((y) => y.id.slice(0, 8) === sid); return { sid, title: c ? c.title : "Chat " + sid, when: v.at ? localStamp(v.at).day : "", how: v.how === "deleted" ? "deleted" : "archived", appDone: v.app === "done" }; });
+  const digestData = { archived: archivedList, impact: impactOf(state), wtPaths, wtBytes: wtAllBytes, wtSafeBytes, pack, when: `${ls.day} ${ls.clock}`, summary, banners, needs, maybe: maybeList, continued: contList, old: oldList, worktrees: wtList, worktreesSafe: wtSafe, unsaved: unsavedList, unclear: unclearList, done: doneList, footer };
   const text = L.join("\n") + "\n";
   // one dated copy per day: replace today's earlier copy (a retry after a network drop must not leave two)
   const datedName = `Session digest ${ls.day} ${ls.hm} - ${firm.length} need you.md`;
@@ -891,7 +893,7 @@ function archiveApi(home, opt = {}) {
       addSample(s, Date.now());
       sd.writeAtomic(path.join(home, "state.json"), JSON.stringify(s));
       const d2 = readJson(dataFile, null); // the page must not show it a moment longer
-      if (d2) { for (const k of ["needs", "maybe", "continued", "unclear", "old", "pack"]) if (Array.isArray(d2[k])) d2[k] = d2[k].filter((x) => x.sid !== sid); sd.writeAtomic(dataFile, JSON.stringify(d2)); }
+      if (d2) { for (const k of ["needs", "maybe", "continued", "unclear", "old", "pack"]) if (Array.isArray(d2[k])) d2[k] = d2[k].filter((x) => x.sid !== sid); d2.archived = [{ sid, title: entry.title || "Chat " + sid, when: localStamp(Date.now()).day, how, appDone: false }, ...(d2.archived || []).filter((x) => x.sid !== sid)]; sd.writeAtomic(dataFile, JSON.stringify(d2)); }
       // Tested on the real Claude app (2026-12-07): editing its session file is not picked up (the app keeps its own copy and overwrites it),
       // so the app is never touched. The person archives it in the app themselves; the page says so.
       return { ok: true, app: "manual", how, tokens: ctx, duplicate: dup };
@@ -899,6 +901,7 @@ function archiveApi(home, opt = {}) {
     unarchive(sid) {
       if (!/^[0-9a-zA-Z-]{8}$/.test(sid)) return { ok: false, error: "bad id" };
       const s = loadState(home); if (s.archived) delete s.archived[sid]; addSample(s, Date.now()); sd.writeAtomic(path.join(home, "state.json"), JSON.stringify(s));
+      const d3 = readJson(dataFile, null); if (d3 && Array.isArray(d3.archived)) { d3.archived = d3.archived.filter((x) => x.sid !== sid); sd.writeAtomic(dataFile, JSON.stringify(d3)); }
       return { ok: true };
     },
   };

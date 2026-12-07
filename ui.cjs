@@ -481,6 +481,10 @@ function render(){
   h+=fold('unc','Could not tell',(d.unclear||[]).length,'no clear ending',unc,false);
   var dn=(d.done||[]).map(function(i){var t=ticked[i.id];return '<div class="li'+(t?' ticked':'')+'"><div><span class="nm">'+esc(i.title)+'</span><span class="meta">'+esc(i.ago)+'</span><span class="sm">'+esc(i.why)+(t==='wrong'?' (will reopen at the next refresh)':t?' (hidden)':'')+'</span><div class="act" style="margin-top:6px">'+(t?'<button data-act="undo" data-id="'+esc(i.id)+'">Undo</button>':'<button data-act="skip" data-id="'+esc(i.id)+'" title="This chat really is finished: hide it from this list for good">Finished, hide it</button> <button data-act="wrong" data-id="'+esc(i.id)+'" title="Not finished: move it back to the open list at the next refresh">Not finished</button>')+'</div></div></div>';}).join('');
   h+=fold('done','Looks finished',(d.done||[]).length,'hide the ones you are sure about',dn,false);
+  var arch=(d.archived||[]).map(function(x){return '<div class="li"><div><span class="nm">'+esc(x.title)+'</span><span class="meta">'+esc(x.when)+' &middot; '+(x.how==='deleted'?'marked as deleted':'archived here')+'</span><span class="sm">Back to the lists if you press Unarchive.</span><div class="act" style="margin-top:6px"><button data-unarch="'+esc(x.sid)+'" title="Put this chat back in the lists">Unarchive</button></div></div></div>';}).join('');
+  var pend=(d.archived||[]).filter(function(x){return x.how!=='deleted'&&!x.appDone;}).map(function(x){return x.sid;});
+  var askApp=pend.length?'<div class="sm" style="margin:0 0 8px">The Claude app is not changed from this page. To archive these in the app too, copy the request below and paste it into a Claude desktop chat: <button data-copy="'+esc('Please archive these Claude desktop chats (they are already archived in Session Digest). Their ids start with: '+pend.join(', ')+'. Use list_sessions to find each one (match the session id or title), show me the titles, and archive them with archive_session only after I say yes.')+'">Copy archive request</button></div>':'';
+  h+=fold('arch','Archived chats',(d.archived||[]).length,'undo a mistake here',askApp+(arch||'<div class="li"><div><span class="sm">Nothing archived yet.</span></div></div>'),false);
   h+=setSection();
   h+='<div class="foot">'+esc(d.footer||'')+'</div>';
   m.innerHTML=h;
@@ -533,7 +537,7 @@ document.addEventListener('click',function(e){
   var stc=e.target&&e.target.closest?e.target.closest('.stat'):null; if(stc){statShow(stc.getAttribute('data-stat'));return;}
   var tr=e.target.closest('[data-tour],#tourbtn');
   if(tr){var ta=tr.getAttribute('data-tour');if(tr.id==='tourbtn'){tourStart();return;}if(ta==='skip'){tourEnd();return;}if(ta==='back'){tourGo(tourStep-1);return;}if(ta==='next'){tourGo(tourStep+1);return;}}
-  var el=e.target.closest('[data-act],[data-copy],[data-pn],[data-explain],[data-arch],[data-arch-yes],[data-arch-del],[data-arch-no],[data-chat-send],[data-chat-copy],[data-chat-retry],[data-wt],[data-st],#ask,#refresh,#close'); if(!el)return;
+  var el=e.target.closest('[data-act],[data-copy],[data-pn],[data-explain],[data-arch],[data-arch-yes],[data-arch-del],[data-arch-no],[data-unarch],[data-chat-send],[data-chat-copy],[data-chat-retry],[data-wt],[data-st],#ask,#refresh,#close'); if(!el)return;
   syncForm(); // what was typed in the settings form survives any other click that redraws the page
   if(el.hasAttribute('data-st')){
     var sa=el.getAttribute('data-st');
@@ -574,6 +578,11 @@ document.addEventListener('click',function(e){
   }
   if(el.hasAttribute('data-arch')){archiveAsk[el.getAttribute('data-arch')]=true;render();return;}
   if(el.hasAttribute('data-arch-no')){delete archiveAsk[el.getAttribute('data-arch-no')];render();return;}
+  if(el.hasAttribute('data-unarch')){
+    var us=el.getAttribute('data-unarch'); el.disabled=true; el.textContent='Working...';
+    api('/api/archive',{sid:us,confirm:true,undo:true}).then(function(){return api('/api/refresh',{});}).then(function(r){apply(r);toast('Unarchived. The chat is back in the lists.');}).catch(function(x){el.disabled=false;el.textContent='Unarchive';showErr('Could not unarchive: '+x.message);});
+    return;
+  }
   if(el.hasAttribute('data-arch-yes')||el.hasAttribute('data-arch-del')){
     var del=el.hasAttribute('data-arch-del'), as=el.getAttribute(del?'data-arch-del':'data-arch-yes'); el.disabled=true; el.textContent='Working...';
     api('/api/archive',{sid:as,confirm:true,how:del?'deleted':'archived'}).then(function(r){
