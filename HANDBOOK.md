@@ -52,7 +52,11 @@ No restart is needed; the schedule reads the new rules at its next check. At ins
 | Open the page (other ways) | Click the notification, or Start menu > **Session Digest** (Mac: Spotlight > **Session Digest**), or `node digest.cjs ui` |
 | Look at an item tomorrow instead | Page > **Snooze** on the item: hidden until 09:00 tomorrow, then listed again if it is still open. **Undo** cancels it |
 | Tick things | Tick the box in the page. Or `node digest.cjs done 1 3` / `skip 2` / `wrong 5` |
-| Ask Claude about unclear chats | Page > **Ask Claude** (shows the token cost first, needs a confirm). Advice only: it never ticks or deletes anything |
+| Ask Claude about one chat | Page > **Ask Claude** on that chat: 5-line explanation under Details, your own question, follow-ups. Shows the token cost before Send; every call is counted in Analytics. Advice only: it never ticks or deletes anything |
+| Ask Claude about all unclear chats | Page > Worth a look > **Ask Claude about all unclear chats** (cost first, needs a confirm) |
+| Archive a chat | Page > **Archive** on that chat (asks first): hides it here and sets its archived flag in the Claude app's own data when the app has it (original file backed up; experimental, may need an app restart; never deletes) |
+| Open a chat or a restart note in the Claude app | Details > **Open this chat in Claude app** / **Open in Claude app** (new chat, text pre-filled, never sent for you) |
+| See what the tool saved you | Page > **Analytics** (tokens saved = estimate, counted only when a new chat started from a note; space freed = measured; Ask Claude tokens = reported usage or labelled estimate) |
 | Restart an old chat cheaply | Copy the restart prompt from its Details, paste it in a **new** chat |
 | Free disk space | Page > **Free up disk space** > **Remove** (one click per worktree, or one button for all safe ones; no need to go back to Claude). Only worktrees with nothing unsaved are offered, the check is repeated right before deleting, and the branch is kept. Get one back with `git worktree add <folder> <branch>` |
 | Learn the page | A short walkthrough opens the first time (skip any time); page header > **Take the tour** shows it again |

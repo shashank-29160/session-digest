@@ -15,7 +15,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
-const { spawnSync } = require("child_process");
+const { spawnSync, spawn } = require("child_process");
 const sd = require("./scan.cjs");
 
 // Windows/macOS triggers: hourly + at logon + on network connect; each only runs this when a digest is due
@@ -53,6 +53,15 @@ function isDue(state, now = Date.now(), hourOrSlots = 9, minute = 0) {
   return !!state.needsNet && (state.netSlot !== slot || (state.netRetries || 0) < MAX_NET_RETRIES) && now - state.lastRunAt > 3 * 60000;
 }
 
+/** A slot has passed and nobody was told yet. Needed because opening the page or pressing Refresh rewrites the digest (lastRunAt = now),
+ *  which used to make the scheduled run think "already done" and drop the notification of a time the person had just set. */
+function notifyDue(state, now, settings, changedAt) {
+  if (!settings || settings.notify === "off") return false;
+  const slot = latestSlot(now, slotsOf(settings), settings.weekdays);
+  if (!slot || (state.notifiedSlot || 0) >= slot) return false;
+  return slot >= (changedAt || 0); // a time added AFTER it had already passed today waits for its next turn, no surprise popup at the moment of saving
+}
+
 /** What the tool has achieved so far. Tokens saved is an ESTIMATE: for each handoff note a new chat actually started from, the old chat's context size minus the note's size. */
 function impactOf(s) {
   const m = s.metrics || {}, hs = Object.values(s.handoffs || {}), used = hs.filter((h) => h.usedAt);
@@ -63,8 +72,43 @@ function impactOf(s) {
 function recordRemoved(home, count, bytes) {
   const s = loadState(home);
   s.metrics.worktreesRemoved = (s.metrics.worktreesRemoved || 0) + count; s.metrics.bytesFreed = (s.metrics.bytesFreed || 0) + Math.max(0, bytes || 0);
+  addSample(s, Date.now());
   sd.writeAtomic(path.join(home, "state.json"), JSON.stringify(s));
   return impactOf(s);
+}
+
+// ---- analytics: only measured numbers. Totals are READ from the counters (never re-added), the history is just a log of those totals over time ----
+const HISTORY_MAX = 240;
+/** One point of the history = the three running totals at a moment. Same-minute points replace each other, so a burst of clicks is one point. */
+function addSample(s, now) {
+  const im = impactOf(s), m = s.metrics || {};
+  const pt = { at: now, tokensSaved: im.tokensSavedEst, bytesFreed: im.bytesFreed, askTokens: m.askTokens || 0 };
+  s.history = Array.isArray(s.history) ? s.history.filter((p) => p && Number.isFinite(p.at)) : [];
+  const last = s.history[s.history.length - 1];
+  if (last && now - last.at < 60000) s.history[s.history.length - 1] = pt; else s.history.push(pt);
+  if (s.history.length > HISTORY_MAX) s.history = s.history.slice(-HISTORY_MAX);
+  return pt;
+}
+/** Union of two histories by time (a page action and a run can both write); keeps the order. */
+function mergeHistory(a, b) {
+  const by = new Map(); for (const p of [].concat(a || [], b || [])) if (p && Number.isFinite(p.at)) by.set(p.at, p);
+  return [...by.values()].sort((x, y) => x.at - y.at).slice(-HISTORY_MAX);
+}
+/** What the Analytics section shows. Every number says where it comes from. */
+function analyticsOf(s, d) {
+  const im = impactOf(s), m = s.metrics || {};
+  const hist = (Array.isArray(s.history) ? s.history : []).filter((p) => p && Number.isFinite(p.at));
+  const live = { at: Date.now(), tokensSaved: im.tokensSavedEst, bytesFreed: im.bytesFreed, askTokens: m.askTokens || 0 };
+  const series = hist.length && hist[hist.length - 1].tokensSaved === live.tokensSaved && hist[hist.length - 1].bytesFreed === live.bytesFreed && hist[hist.length - 1].askTokens === live.askTokens ? hist : hist.concat([live]); // the last point is always today's real total
+  return {
+    tokensSaved: im.tokensSavedEst, handoffsUsed: im.handoffsUsed, handoffsWritten: im.handoffsWritten,
+    bytesFreed: im.bytesFreed, freed: im.freed, worktreesRemoved: im.worktreesRemoved,
+    freeableBytes: (d && d.wtSafeBytes) || 0, freeable: fmtBytes((d && d.wtSafeBytes) || 0),
+    askTokens: m.askTokens || 0, askCalls: m.askCalls || 0, askReal: m.askRealCalls || 0, // askReal = calls where Claude reported the real usage (the rest are estimates)
+    since: s.history && s.history[0] ? s.history[0].at : null,
+    series: series.slice(-60).map((p) => ({ at: p.at, tokensSaved: p.tokensSaved, bytesFreed: p.bytesFreed, askTokens: p.askTokens })),
+    notes: { tokens: "Estimate: for each note a new chat was started from, the old chat's context minus the note's size. Nothing is counted until a new chat really starts from a note.", space: "Measured: size of each worktree folder right before it was deleted.", ask: "Real usage when Claude reports it, otherwise an estimate (characters divided by 4)." },
+  };
 }
 
 const NOTIFY_MODES = ["always", "needs", "off"];
@@ -94,7 +138,7 @@ function saveSettings(home, patch) {
   fs.mkdirSync(home, { recursive: true });
   const cfg = readJson(path.join(home, "config.json"), {}) || {};
   delete cfg.time; // replaced by times
-  sd.writeAtomic(path.join(home, "config.json"), JSON.stringify(Object.assign(cfg, { times: next.times, notify: next.notify, weekdays: next.weekdays })));
+  sd.writeAtomic(path.join(home, "config.json"), JSON.stringify(Object.assign(cfg, { times: next.times, notify: next.notify, weekdays: next.weekdays, changedAt: Date.now() })));
   return { ok: true, settings: next };
 }
 
@@ -272,6 +316,7 @@ function run(opt) {
   for (const k of ["firstSeen", "done", "dismissed", "flagged"]) if (!state[k] || typeof state[k] !== "object") state[k] = {};
   if (!state.metrics || typeof state.metrics !== "object") state.metrics = { runs: 0, shown: 0, done: 0, dismissed: 0, flagged: 0 };
   const now = Date.now();
+  const owed = () => !!opt.notify && notifyDue(state, now, readSettings(home), (readJson(path.join(home, "config.json"), {}) || {}).changedAt);
   // a notification that could not be shown earlier is retried at every trigger (every 30 min) for up to 24 h, due or not
   // (at most 4 attempts: a notification the system reports as failed but did show must not repeat all day)
   if (opt.notify && state.notifyPending) {
@@ -281,10 +326,10 @@ function run(opt) {
       const r = deliver(home, state, state.notifyPending.title, state.notifyPending.msg, now, opt.notifier);
       if (state.notifyPending) state.notifyPending.tries = tries;
       try { sd.writeAtomic(stateFile, JSON.stringify(state)); } catch { /* retried next time */ }
-      if (r.ok && opt.ifDue && !isDue(state, now, ...slotOf(home))) return { skipped: true, retried: true };
+      if (r.ok && opt.ifDue && !isDue(state, now, ...slotOf(home)) && !owed()) return { skipped: true, retried: true };
     }
   }
-  if (opt.ifDue && !isDue(state, now, ...slotOf(home))) return { skipped: true };
+  if (opt.ifDue && !isDue(state, now, ...slotOf(home)) && !owed()) return { skipped: true };
   // remember the attempt even if the run later fails, so `status` can tell "never ran" from "ran and broke"
   try { sd.writeAtomic(path.join(home, "last-attempt.json"), JSON.stringify({ at: now })); } catch { /* ignore */ }
 
@@ -302,7 +347,10 @@ function run(opt) {
     else if ((mark === "x" || mark === "X") && !state.done[id]) { state.done[id] = now; state.metrics.done++; }
   }
 
-  const { out, cleanupD, health } = sd.scan({ days: opt.days ?? 30, root: opt.root, git: opt.git, net: opt.net, cleanupDays: opt.cleanupDays });
+  const scanned = sd.scan({ days: opt.days ?? 30, root: opt.root, git: opt.git, net: opt.net, cleanupDays: opt.cleanupDays });
+  const { cleanupD, health } = scanned;
+  state.archived = state.archived && typeof state.archived === "object" ? state.archived : {};
+  const out = scanned.out.filter((x) => !state.archived[x.id.slice(0, 8)]); // a chat archived from the page is gone from every list
   const hidden = new Set([...Object.keys(state.done), ...Object.keys(state.dismissed), ...Object.entries(state.snoozed || {}).filter(([, until]) => until > now).map(([k]) => k)]); // a snoozed item comes back by itself once its time has passed
 
   // ---- items per session; same leftover in several sessions is shown once ----
@@ -345,8 +393,8 @@ function run(opt) {
   const done = out.filter((x) => x.state === "done" && !state.flagged[sha(x.id)]);
   const unclear = out.filter((x) => x.state === "unclear");
 
-  // ---- worktrees of inactive sessions ----
-  const wts = opt.worktrees === false ? [] : sd.worktreeReport(out, { inactiveDays: opt.inactiveDays ?? 7, includeUnknown: true }); // worktrees no chat used are listed for information; only ones a chat used can be removed from the page
+  // ---- worktrees of inactive sessions (requested feature) ----
+  const wts = opt.worktrees === false ? [] : sd.worktreeReport(scanned.out, { inactiveDays: opt.inactiveDays ?? 7, includeUnknown: true }); // (all chats, also archived ones: their folders are still removable) worktrees no chat used are listed for information; only ones a chat used can be removed from the page
   // unsaved work in folders of sessions that are NOT open: the git warning must not vanish with the session's state
   const openIds = new Set(open.map((x) => x.id));
   const unsaved = out.filter((x) => !openIds.has(x.id)).flatMap((x) => x.items.filter((i) => i.kind === "git").map((i) => ({ x, i })));
@@ -388,6 +436,7 @@ function run(opt) {
   const summary = [`${out.length} chats checked`, maybe.length && `${maybe.length} maybe`, `${done.length} look finished`, resume.length && `${resume.length} old or large`, wtSafe && `${wtSafe} unused worktree${wtSafe === 1 ? "" : "s"} safe to remove`].filter(Boolean).join(" · ");
   L.push(`**${firm.length} ${firm.length === 1 ? "chat needs" : "chats need"} you.** ${summary}.`);
   L.push("Tick `[x]` when done, `[-]` if it is not yours (it disappears at the next run). Prefer clicking? Run `node digest.cjs ui`. If a chat under \"Looks finished\" is not finished, tick `[!]`.\n");
+  const appLinks = firmSorted.length ? appChatLinks() : new Map();
   const needs = [];
   if (firmSorted.length) {
     L.push(`## Needs you (${firm.length})`);
@@ -397,8 +446,8 @@ function run(opt) {
       for (const i of x.items) { const p = present(i); L.push(`- [ ] **${p.label}** — ${p.quote} <!--id:${i.id}-->`); its.push(p); }
       if (x.also.length) L.push(`  _Also raised in: ${[...new Set(x.also)].slice(0, 3).join("; ")}_`);
       const n = notes.get(x.id);
-      const entry = { sid: x.id.slice(0, 8), title: x.title, ago: ago(x.ageDays, x.ageExact), branch: x.branch || "", cwd: x.cwd || "", also: [...new Set(x.also)].slice(0, 3), ctx: kfmt(x.ctxTokens), items: its };
-      if (n) { L.push(`- Old or large chat. Start a new chat from this note (about ${n.tokens} tokens): \`${n.file}\``); entry.note = { file: n.file, tokens: n.tokens }; entry.restartPrompt = `Read ${n.file}, check the current state of the open items first (the note may be out of date), then continue with the open ones.`; }
+      const entry = { sid: x.id.slice(0, 8), title: x.title, ago: ago(x.ageDays, x.ageExact), appUrl: appLinks.get(x.id.slice(0, 8)) || "", branch: x.branch || "", cwd: x.cwd || "", also: [...new Set(x.also)].slice(0, 3), ctx: kfmt(x.ctxTokens), items: its };
+      if (n) { L.push(`- Old or large chat. Start a new chat from this note (about ${n.tokens} tokens): \`${n.file}\``); entry.note = { file: n.file, tokens: n.tokens }; entry.restartPrompt = `Read ${n.file}, check the current state of the open items first (the note may be out of date), then continue with the open ones.`; entry.openUrl = appLink(entry.restartPrompt, x.cwd); }
       else { entry.resume = `cd "${x.cwd}" && claude --resume ${x.id}`; L.push(`- Continue it: \`${entry.resume}\` (re-reads about ${entry.ctx} tokens)`); }
       needs.push(entry);
     }
@@ -421,7 +470,7 @@ function run(opt) {
       const adv = x.state === "done" ? "Finished. Safe to archive." : n ? `Start a new chat from the short note (about ${n.tokens} tokens).` : "Start a new chat instead of resuming (resuming re-reads about " + kfmt(x.ctxTokens) + " tokens).";
       const warn = x.vanishing ? " The transcript will be deleted soon." : "";
       L.push(`- **${x.title}** · ${ago(x.ageDays, x.ageExact)} — ${adv}${warn}`);
-      oldList.push({ title: x.title, ago: ago(x.ageDays, x.ageExact), advice: adv + warn });
+      oldList.push({ sid: x.id.slice(0, 8), title: x.title, ago: ago(x.ageDays, x.ageExact), advice: adv + warn });
     }
   }
   const wtSorted = [...wts].sort((a, b) => (canRm(b) - canRm(a)) || (b.safe - a.safe) || ((b.bytes || 0) - (a.bytes || 0)));
@@ -470,7 +519,8 @@ function run(opt) {
     ...maybe.map((x) => packOf(x, "maybe")),
     ...unclear.slice(0, 15).map((x) => packOf(x, "unclear")),
     ...continued.map((x) => packOf(x, "continued", { into: contBy.get(x.id).title })),
-  ];
+    ...resume.slice(0, 15).map((x) => packOf(x, "old")), // only for the per-chat button; the "ask about all" review never includes them
+  ].filter((c, i, a) => a.findIndex((y) => y.sid === c.sid) === i);
   const digestData = { impact: impactOf(state), wtPaths, wtBytes: wtAllBytes, wtSafeBytes, pack, when: `${ls.day} ${ls.clock}`, summary, banners, needs, maybe: maybeList, continued: contList, old: oldList, worktrees: wtList, worktreesSafe: wtSafe, unsaved: unsavedList, unclear: unclearList, done: doneList, footer };
   const text = L.join("\n") + "\n";
   // one dated copy per day: replace today's earlier copy (a retry after a network drop must not leave two)
@@ -509,8 +559,11 @@ function run(opt) {
     for (const [id, until] of Object.entries(fresh.snoozed || {})) if (until > (state.snoozed[id] || 0)) state.snoozed[id] = until; // snoozes made in the page during this run
     for (const [id, ts] of Object.entries(fresh.undone || {})) if (ts >= now) delete state.snoozed[id];
     state.metrics.snoozed = Math.max(state.metrics.snoozed || 0, (fresh.metrics || {}).snoozed || 0);
-    for (const k of ["worktreesRemoved", "bytesFreed"]) state.metrics[k] = Math.max(state.metrics[k] || 0, (fresh.metrics || {})[k] || 0); // removals made in the page during this run
+    for (const k of ["worktreesRemoved", "bytesFreed", "askTokens", "askCalls", "askRealCalls"]) state.metrics[k] = Math.max(state.metrics[k] || 0, (fresh.metrics || {})[k] || 0); // removals and Ask Claude calls made in the page during this run
+    state.history = mergeHistory(state.history, fresh.history);
+    state.archived = Object.assign({}, fresh.archived || {}, state.archived || {});
   }
+  addSample(state, now);
   for (const m of [state.firstSeen, state.done, state.dismissed, state.flagged, state.snoozed || {}]) for (const id of Object.keys(m)) if (now - m[id] > 60 * 86400000) delete m[id];
   sd.writeAtomic(stateFile, JSON.stringify(state));
 
@@ -709,6 +762,149 @@ function reviewApi(home, opt = {}) {
   return api;
 }
 
+/** Link that opens a NEW chat in the Claude desktop app with the text pre-filled (never sent by itself). Documented form: claude://code/new?q=..&folder=.. */
+function appLink(prompt, cwd) {
+  const q = encodeURIComponent(String(prompt || ""));
+  if (!q || q.length > 14000) return null;
+  let u = "claude://code/new?q=" + q;
+  try { if (cwd && path.isAbsolute(cwd) && fs.statSync(cwd).isDirectory()) u += "&folder=" + encodeURIComponent(cwd); } catch { /* folder is gone: open without it */ }
+  return u;
+}
+
+/** Ask Claude about ONE chat: an organised 5-line explanation, an own question, follow-ups. Every call that succeeds is counted in the metrics (real usage when Claude reports it). */
+function chatApi(home, opt = {}) {
+  const rv = require("./review.cjs");
+  const jobs = {}; // sid -> { state, error }
+  const data = () => readJson(path.join(home, "digest-data.json"), null);
+  const cfg = () => readJson(path.join(home, "config.json"), {}) || {};
+  const model = () => opt.model || cfg().reviewModel || "haiku";
+  const bin = () => (opt.bin !== undefined ? opt.bin : rv.findClaude());
+  const card = (sid) => ((data() || {}).pack || []).find((c) => c.sid === sid) || null;
+  const mode = () => { const b = bin(); if (!b) return "paste"; const s = opt.signedIn ? opt.signedIn(b) : rv.signedIn(b); return s === false ? "login" : "claude"; };
+  const view = (sid) => { const t = rv.loadThreads(home)[sid]; return { messages: t ? t.messages : [], job: jobs[sid] || { state: "idle" } }; };
+  return {
+    view,
+    threads() { const t = rv.loadThreads(home), o = {}; for (const k of Object.keys(t)) o[k] = t[k].messages; return o; },
+    info(sid, text) {
+      const c = card(sid); if (!c) return { ok: false, error: "unknown chat" };
+      const th = rv.loadThreads(home)[sid], p = rv.buildChatPrompt(c, th, text);
+      return { ok: true, kind: p.kind, tokens: p.tokens + p.replyTokens, promptTokens: p.tokens, mode: mode(), model: model(), prompt: p.prompt, ...view(sid) };
+    },
+    send(sid, text) {
+      if (jobs[sid] && jobs[sid].state === "running") return { ok: false, error: "already asking about this chat" };
+      const c = card(sid); if (!c) return { ok: false, error: "unknown chat" };
+      const b = bin(); if (!b) return { ok: false, error: "the claude command was not found" };
+      if ((opt.signedIn ? opt.signedIn(b) : rv.signedIn(b)) === false) return { ok: false, error: "Claude is not signed in on this computer. Run `claude auth login` in a terminal once." };
+      const threads = rv.loadThreads(home), th = threads[sid] || { messages: [], at: 0 };
+      const ask = rv.clean(text, rv.ASK_MAX), p = rv.buildChatPrompt(c, th, ask);
+      jobs[sid] = { state: "running", since: Date.now() };
+      (opt.runner || rv.runClaude)(p.prompt, { bin: b, model: model(), timeoutMs: opt.timeoutMs, json: true }).then((r) => {
+        if (!r.ok) { jobs[sid] = { state: "error", error: r.error }; return; }
+        const reply = rv.clean(r.text, 1600);
+        if (!reply) { jobs[sid] = { state: "error", error: "Claude sent an empty answer. Nothing was saved or counted." }; return; }
+        const t = rv.tokensOf(r.usage, p.prompt, r.text), now = Date.now();
+        const cur = rv.loadThreads(home), thr = cur[sid] || { messages: [], at: 0 };
+        if (ask) thr.messages.push({ role: "user", text: ask, at: now });
+        const msg = { role: "claude", text: reply, at: now, tokens: t.tokens, real: t.real, kind: p.kind };
+        if (p.kind === "summary") { const ps = rv.parseSummary(r.text); if (ps.lines.length >= 2) msg.lines = ps.lines; if (ps.verdict) msg.verdict = ps.verdict; }
+        thr.messages.push(msg); thr.at = now; cur[sid] = thr;
+        rv.saveThreads(home, cur, sd.writeAtomic, now);
+        if (msg.verdict && msg.lines) { // the first explanation also becomes the "Claude says" line on the card
+          const why = (msg.lines.find((l) => l.k === "Status") || msg.lines[0]).v, next = (msg.lines.find((l) => l.k === "Next step") || {}).v || "";
+          rv.saveReviews(home, [{ sid, verdict: msg.verdict, why, next }], [{ sid, key: "chat" }], sd.writeAtomic, now);
+        }
+        const st = loadState(home); // counters: the ONLY place Ask Claude usage is added
+        st.metrics.askTokens = (st.metrics.askTokens || 0) + t.tokens; st.metrics.askCalls = (st.metrics.askCalls || 0) + 1; if (t.real) st.metrics.askRealCalls = (st.metrics.askRealCalls || 0) + 1;
+        addSample(st, now); sd.writeAtomic(path.join(home, "state.json"), JSON.stringify(st));
+        jobs[sid] = { state: "done" };
+      }).catch((e) => { jobs[sid] = { state: "error", error: String((e && e.message) || e) }; });
+      return { ok: true };
+    },
+  };
+}
+
+/** Archive a chat from the page. 1) the digest forgets it (reversible, in state.json). 2) if Claude's own data folder has that chat, its isArchived flag is set (one key, backup kept). */
+function appSessionRoots() {
+  const env = process.env.SESSION_DIGEST_CLAUDE_DATA; if (env) return [env];
+  const h = os.homedir(), r = [];
+  if (process.platform === "win32") {
+    for (const base of [process.env.LOCALAPPDATA, process.env.APPDATA]) if (base) { r.push(path.join(base, "Claude")); try { for (const n of fs.readdirSync(path.join(base, "Claude-Data"))) r.push(path.join(base, "Claude-Data", n)); } catch { /* none */ } try { for (const n of fs.readdirSync(path.join(base, "Packages"))) if (/^Claude_/.test(n)) r.push(path.join(base, "Packages", n, "LocalCache", "Roaming", "Claude")); } catch { /* none */ } }
+  } else if (process.platform === "darwin") r.push(path.join(h, "Library", "Application Support", "Claude"));
+  else r.push(path.join(h, ".config", "Claude"));
+  return r;
+}
+function findAppSession(sid, roots) {
+  const found = [];
+  const walk = (d, depth) => {
+    if (depth > 4) return;
+    let ents; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of ents) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p, depth + 1);
+      else if (/^local_[\w-]+\.json$/.test(e.name)) { const j = readJson(p, null); if (j && typeof j.cliSessionId === "string" && j.cliSessionId.startsWith(sid) && typeof j.isArchived === "boolean") found.push({ file: p, json: j }); }
+    }
+  };
+  for (const root of roots || appSessionRoots()) walk(path.join(root, "claude-code-sessions"), 0);
+  return found;
+}
+/** 8-char chat id -> link that opens that exact chat in the Claude desktop app (claude://claude.ai/epitaxy/local_..., the form the app itself gives for its chats). One quick read of the app's session files per run. */
+function appChatLinks(roots) {
+  const m = new Map();
+  const walk = (d, depth) => {
+    if (depth > 4) return;
+    let ents; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of ents) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p, depth + 1);
+      else if (/^local_[\w-]+\.json$/.test(e.name)) { const j = readJson(p, null); if (j && typeof j.cliSessionId === "string" && /^local_[\w-]+$/.test(String(j.sessionId || "")) && j.isArchived !== true) m.set(j.cliSessionId.slice(0, 8), "claude://claude.ai/epitaxy/" + j.sessionId); }
+    }
+  };
+  try { for (const root of roots || appSessionRoots()) walk(path.join(root, "claude-code-sessions"), 0); } catch { /* the app may not be installed */ }
+  return m;
+}
+function claudeAppRunning() {
+  try {
+    if (process.platform === "win32") return /claude\.exe/i.test(spawnSync("tasklist", ["/FI", "IMAGENAME eq claude.exe", "/NH"], { encoding: "utf8", windowsHide: true, timeout: 5000 }).stdout || "");
+    return spawnSync("pgrep", ["-x", "Claude"], { timeout: 5000 }).status === 0;
+  } catch { return null; }
+}
+function archiveApi(home, opt = {}) {
+  const dataFile = path.join(home, "digest-data.json");
+  const setFlag = (sid, value) => {
+    const hits = findAppSession(sid, opt.roots);
+    if (!hits.length) return "not-found";
+    try {
+      for (const h of hits) {
+        const bdir = path.join(home, "archive-backup"); fs.mkdirSync(bdir, { recursive: true });
+        const bak = path.join(bdir, path.basename(h.file) + ".bak"); if (!fs.existsSync(bak)) fs.copyFileSync(h.file, bak); // the original, kept once
+        const j = readJson(h.file, null); if (!j || typeof j.isArchived !== "boolean") return "failed";
+        j.isArchived = value;
+        sd.writeAtomic(h.file, JSON.stringify(j));
+        if (readJson(h.file, {}).isArchived !== value) return "failed"; // read back: never report a change that did not land
+      }
+      return value ? "marked" : "restored";
+    } catch { return "failed"; }
+  };
+  return {
+    archive(sid) {
+      if (!/^[0-9a-zA-Z-]{8}$/.test(sid)) return { ok: false, error: "bad id" };
+      const d = readJson(dataFile, null) || {}, known = [...(d.needs || []), ...(d.maybe || []), ...(d.continued || []), ...(d.unclear || []), ...(d.old || [])].some((x) => x.sid === sid);
+      if (!known) return { ok: false, error: "unknown chat" };
+      const s = loadState(home); s.archived = s.archived || {}; s.archived[sid] = Date.now();
+      sd.writeAtomic(path.join(home, "state.json"), JSON.stringify(s));
+      const d2 = readJson(dataFile, null); // the page must not show it a moment longer
+      if (d2) { for (const k of ["needs", "maybe", "continued", "unclear", "old", "pack"]) if (Array.isArray(d2[k])) d2[k] = d2[k].filter((x) => x.sid !== sid); sd.writeAtomic(dataFile, JSON.stringify(d2)); }
+      const app = setFlag(sid, true);
+      return { ok: true, app, appRunning: claudeAppRunning() };
+    },
+    unarchive(sid) {
+      if (!/^[0-9a-zA-Z-]{8}$/.test(sid)) return { ok: false, error: "bad id" };
+      const s = loadState(home); if (s.archived) delete s.archived[sid]; sd.writeAtomic(path.join(home, "state.json"), JSON.stringify(s));
+      return { ok: true, app: setFlag(sid, false) };
+    },
+  };
+}
+
 function main() {
   const argv = process.argv.slice(2);
   const opt = (n, d) => { const i = argv.indexOf("--" + n); return i >= 0 ? argv[i + 1] : d; };
@@ -749,6 +945,23 @@ function main() {
     console.log("opening " + target);
     if (process.platform === "win32") spawnSync(flag("folder") ? "explorer.exe" : "cmd", flag("folder") ? [target] : ["/c", "start", "", target], { windowsHide: true });
     else spawnSync(process.platform === "darwin" ? "open" : "xdg-open", [target]);
+  } else if (cmd === "ui" && flag("detach")) {
+    // what the `digest` command does: no output at all. The page server is started in the background, the browser is opened, this command ends.
+    // (a foreground server made chat shells print "still running" and made Claude comment on it)
+    const urlFile = path.join(home, "ui-url.json"), began = Date.now();
+    const finish = (url) => { if (url && !flag("no-open")) openTarget(url); process.exit(0); };
+    try { const age = Date.now() - fs.statSync(path.join(home, "digest-data.json")).mtimeMs; if (!flag("no-refresh") && age > 2 * 60000) run({ home: opt("home"), outDir: opt("out") }); } catch { /* no digest yet: the page builds it */ }
+    probeUi(home, (live) => {
+      if (live && !flag("new")) return finish(live);
+      const args = [__filename, "ui", "--no-open", "--no-refresh"];
+      for (const k of ["home", "out", "port"]) if (opt(k)) args.push("--" + k, opt(k));
+      try { spawn(process.execPath, args, { detached: true, stdio: "ignore", windowsHide: true }).unref(); } catch (e) { console.error("could not start the page: " + e.message); process.exit(1); }
+      const t = setInterval(() => {
+        const j = readJson(urlFile, null);
+        if (j && typeof j.url === "string" && j.at >= began) { clearInterval(t); finish(j.url); }
+        else if (Date.now() - began > 25000) { clearInterval(t); console.error("The Session Digest page did not start. Try: node digest.cjs ui"); process.exit(1); }
+      }, 200);
+    });
   } else if (cmd === "ui") {
     const outDir = resolveOutDir(home, { outDir: opt("out") });
     const urlFile = path.join(home, "ui-url.json");
@@ -756,7 +969,7 @@ function main() {
       if (!fs.existsSync(path.join(home, "digest-data.json"))) run({ home: opt("home"), outDir: opt("out") });
       require("./ui.cjs").startServer({ dataFile: path.join(home, "digest-data.json"), port: parseInt(opt("port", "0"), 10) || 0,
         applyTick: (a, id) => applyTick(home, a, id), readTicks: () => readTicks(home),
-        review: reviewApi(home), worktrees: worktreeApi(home), settings: settingsApi(home),
+        review: reviewApi(home), chat: chatApi(home), archive: archiveApi(home), analytics: () => analyticsOf(loadState(home), readJson(path.join(home, "digest-data.json"), null)), worktrees: worktreeApi(home), settings: settingsApi(home),
         tour: { done: () => fs.existsSync(path.join(home, "tour-done.json")), set: () => { try { sd.writeAtomic(path.join(home, "tour-done.json"), JSON.stringify({ at: Date.now() })); } catch { /* the tour just shows again */ } } },
         refresh: () => run({ home: opt("home"), outDir: opt("out") }), onClose: () => { try { fs.unlinkSync(urlFile); } catch { /* already gone */ } process.exit(0); } })
         .then(({ url }) => { try { sd.writeAtomic(urlFile, JSON.stringify({ url, at: Date.now() })); } catch { /* reuse is optional */ } console.log("Session Digest page: " + url + "\n(closes itself after 30 idle minutes, or press Close in the page)"); if (!flag("no-open")) openTarget(url); })
@@ -821,4 +1034,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { applyTick, readTicks, latestSlot, readSettings, saveSettings, settingsApi, describeSettings, impactOf, recordRemoved, MAX_NET_RETRIES, openUiVbs, probeUi, winToastScript, worktreeApi, fmtBytes, reviewApi, slotOf, deliver, notify, isDue, itemId, run, handoffNote, resolveOutDir, tick, applyTick, readTicks };
+module.exports = { appChatLinks, appLink, chatApi, archiveApi, findAppSession, analyticsOf, addSample, mergeHistory, notifyDue, applyTick, readTicks, latestSlot, readSettings, saveSettings, settingsApi, describeSettings, impactOf, recordRemoved, MAX_NET_RETRIES, openUiVbs, probeUi, winToastScript, worktreeApi, fmtBytes, reviewApi, slotOf, deliver, notify, isDue, itemId, run, handoffNote, resolveOutDir, tick, applyTick, readTicks };

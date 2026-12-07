@@ -7,7 +7,7 @@ description: Show the daily Session Digest (what past Claude sessions left unfin
 
 ## Default: open the latest page (works in every session)
 This skill is installed for the user, not for one project, so `/session-digest` works in **every** Claude session whatever folder it has open. With no other ask, do exactly this and stop:
-1. Run `node "$HOME/.claude/session-digest/bin/digest.cjs" ui` (it rebuilds the digest first, then opens the clickable page in the browser; an already open page is reused).
+1. Run `node "$HOME/.claude/session-digest/bin/digest.cjs" ui --detach` (silent: it rebuilds the digest, starts the page in the background and opens it in the browser; an already open page is reused). Print nothing else; do not describe the output.
 2. Reply with one line: how many chats need them (from the command's own output or `brief`) and that the page is open. Do not read or paste the .md file.
 The same thing from any terminal, or from a Claude session with the `!` prefix: type `digest`.
 
@@ -41,7 +41,7 @@ If the user would rather click than type, run `node "$HOME/.claude/session-diges
 The page also has a **Free up disk space** section: every unused worktree with its size and idle days, a green "safe" or a "save first" reason, and Remove / Remove all safe buttons (each asks "Yes, remove" first). Removal uses `git worktree remove` without force after re-checking live; the branch is kept. From the terminal: `digest.cjs worktrees` lists them with sizes, `--remove --yes` removes the safe ones.
 
 ## Ask Claude (opt-in, costs tokens)
-`digest.cjs review` shows what a review of the unclear chats would cost and sends nothing. `--run` sends short excerpts (max 20 chats, each judged once) to the `claude` command when it exists and is signed in (`claude auth login` once; the page and `review` say when it is not); otherwise `--print` gives a prompt to paste into any Claude chat and `--save <file|->` stores the answer. The page has the same thing behind its "Ask Claude" button and per-chat "Explain". Verdicts are advice shown beside a chat; they never tick, skip or delete anything. Never run it unless the user asks.
+`digest.cjs review` shows what a review of the unclear chats would cost and sends nothing. `--run` sends short excerpts (max 20 chats, each judged once) to the `claude` command when it exists and is signed in (`claude auth login` once; the page and `review` say when it is not); otherwise `--print` gives a prompt to paste into any Claude chat and `--save <file|->` stores the answer. The page has an "Ask Claude" button on every chat (5-line explanation, own question, follow-ups; the cost is shown before Send and counted in Analytics) and "Ask Claude about all unclear chats" under Worth a look. It also has Archive (asks first) and Analytics. Verdicts are advice shown beside a chat; they never tick, skip or delete anything. Never run it unless the user asks.
 
 ## Restart an old session cheaply
 If the user wants to continue an old or large session, read its handoff note (path is on its "Start fresh from this note" line), check the current state of the open items first (the note may be out of date), then continue in this new chat. Do not resume the old session.

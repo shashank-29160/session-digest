@@ -119,11 +119,11 @@ function writeShim() {
   const tool = path.join(BIN, "digest.cjs"), f = shimFile();
   fs.mkdirSync(path.dirname(f), { recursive: true });
   if (process.platform === "win32") {
-    fs.writeFileSync(f, `@echo off\r\nif "%~1"=="" ("${process.execPath}" "${tool}" ui) else ("${process.execPath}" "${tool}" %*)\r\n`);
+    fs.writeFileSync(f, `@echo off\r\nif "%~1"=="" ("${process.execPath}" "${tool}" ui --detach) else ("${process.execPath}" "${tool}" %*)\r\n`);
     // Claude's own `!` command line on Windows is Git Bash, which does not run .cmd files by their short name: add a plain-text twin next to it
     const n = process.execPath.replace(/\\/g, "/"), t = tool.replace(/\\/g, "/");
-    fs.writeFileSync(shimShFile(), `#!/bin/sh\nif [ $# -eq 0 ]; then exec "${n}" "${t}" ui; else exec "${n}" "${t}" "$@"; fi\n`);
-  } else { fs.writeFileSync(f, `#!/bin/sh\nif [ $# -eq 0 ]; then exec "${process.execPath}" "${tool}" ui; else exec "${process.execPath}" "${tool}" "$@"; fi\n`); fs.chmodSync(f, 0o755); }
+    fs.writeFileSync(shimShFile(), `#!/bin/sh\nif [ $# -eq 0 ]; then exec "${n}" "${t}" ui --detach; else exec "${n}" "${t}" "$@"; fi\n`);
+  } else { fs.writeFileSync(f, `#!/bin/sh\nif [ $# -eq 0 ]; then exec "${process.execPath}" "${tool}" ui --detach; else exec "${process.execPath}" "${tool}" "$@"; fi\n`); fs.chmodSync(f, 0o755); }
   const onPath = (process.env.PATH || "").split(path.delimiter).some((p) => path.resolve(p || ".").toLowerCase() === path.resolve(path.dirname(f)).toLowerCase());
   return { file: f, onPath };
 }

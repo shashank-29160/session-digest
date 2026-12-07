@@ -107,7 +107,10 @@ If `digest` is not found, use the long form: `node ~/.claude/session-digest/bin/
 
 - **Summary tiles and a jump bar** at the top: chats that need you, disk space you can free, when you are notified.
 - **Needs you:** one card per chat with something still open. **Tick** when done, **Snooze** to hide it until 09:00 tomorrow (it comes back by itself if it is still open), **Skip** to hide it for good, **Undo** to reverse any of these.
-- **Worth a look:** lower-certainty finds, folded away.
+- **On every chat:** **Ask Claude** (a short 5-line explanation under *Details*, your own question, follow-ups; see [section 5](#5-ask-claude-optional)) and **Archive** (asks first, then hides the chat here and marks it archived in the Claude app).
+- **Details** of a chat: **Open this chat in Claude app** (opens that exact chat), and for old or large chats **Open in Claude app** (starts a NEW chat in the app with the restart note already typed in; nothing is sent until you press Enter, and the app asks you to confirm the folder) next to **Copy restart prompt**. Windows and Mac: the Claude desktop app must be installed.
+- **Analytics:** tokens saved by starting new chats from short notes, disk space freed by removing old worktrees, and the tokens Ask Claude used, each with a small graph (hover or tap it to see it bigger). It updates after every digest run and when you press **Refresh**. Tokens saved is an estimate and is counted only when a new chat really started from a note; disk space is measured right before a folder is deleted; Ask Claude tokens are the usage Claude reports (otherwise an estimate, labelled as such).
+- **Worth a look:** lower-certainty finds, folded away. The button **Ask Claude about all unclear chats** lives here.
 - **Free up disk space:** see [below](#4-free-up-disk-space-worktrees).
 - **Notifications:** choose your times, weekdays only, and what a notification is for.
 - **First-time tour:** a short walkthrough opens **only the first time** you open the page. Press **Take the tour** in the header to see it again.
@@ -138,7 +141,7 @@ From the terminal: `digest worktrees` lists them with sizes; `digest worktrees -
 
 ## 5. Ask Claude (optional)
 
-For chats the rules cannot judge, the **Ask Claude** button (or **Explain** on one chat) asks Claude for a short opinion. Everything else in Session Digest works without it, so you can skip this section.
+For chats the rules cannot judge, the **Ask Claude** button on each chat (or **Ask Claude about all unclear chats** in *Worth a look*) asks Claude for a short opinion. Everything else in Session Digest works without it, so you can skip this section.
 
 ### What you need (one-time, about 5 minutes)
 
@@ -156,7 +159,7 @@ You do not need to restart Session Digest or change any setting: the page looks 
 
 ### How to use it
 
-1. Open the page (`digest`) and press **Ask Claude** at the top. To judge only one chat, press **Explain** on that chat instead.
+1. Open the page (`digest`) and press **Ask Claude** on the chat you want explained. A box opens under that chat's *Details* (the page does not jump). Leave it empty and press **Explain this chat** for a 5-line summary (Goal, Status, Still open, Next step, Verdict), or type your own question first. After the answer you can send **follow-ups** in the same box. Every question shows its cost (about 500 tokens) before you press Send, and every answer shows what it used; all of it is added to **Analytics**. To judge every unclear chat at once, use **Ask Claude about all unclear chats** in *Worth a look*.
 2. The panel tells you **how many short excerpts** it would send and **about how many tokens** that costs. **Nothing is sent yet.**
 3. Press **Send to Claude**. It takes a short while; the button says "Asking Claude...".
 4. The verdict appears beside each chat as advice (for example, probably finished or still open). It **never ticks, skips or deletes anything**: you still decide.
@@ -201,6 +204,8 @@ From the terminal: `digest review` (shows the cost, sends nothing), `digest revi
 **Does it cost anything?** No tokens. The scan uses plain rules on your computer. Only the optional **Ask Claude** button can use tokens, and only after you confirm the estimate.
 
 **Do I need to keep Claude open?** No. A small background job runs at the times you choose. If the computer was asleep or off, it catches up once when it is back (one notification, not a pile).
+
+**What does Archive do, exactly?** After you confirm: (1) the chat disappears from Session Digest and stays gone; (2) if the Claude desktop app has that chat on this computer, Session Digest sets that chat's `isArchived` flag in the app's own session file (one key; the original file is first copied to `archive-backup` next to the digest settings, and the change is read back to make sure it landed). The page tells you which of these happened. Setting the flag from outside the app is **not an officially documented feature**: the app may show the change only after you restart it, and it can overwrite it. If it does not show as archived, archive the chat in the app itself; nothing is lost either way, and no chat is ever deleted.
 
 **What do Done, Snooze and Skip mean?** **Done**: finished, it leaves the list. **Snooze**: hide until 09:00 tomorrow, then it returns if still open. **Skip**: not yours or not needed, hidden for good. **Undo** brings any of them back. These only change this list, never your chats.
 

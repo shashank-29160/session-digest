@@ -372,6 +372,26 @@ ok(/EnvironmentVariables/.test(inst.macPlist("/x/node", "/x/d.cjs")) && /homebre
   ok(dg.isDue({ lastRunAt: dayAt(4, 9, 10) }, dayAt(4, 19, 5), two, false) && !dg.isDue({ lastRunAt: dayAt(4, 19, 1) }, dayAt(4, 20, 30), two, false) && !dg.isDue({ lastRunAt: dayAt(4, 9, 10) }, dayAt(4, 18, 59), two, false), "with 9:00 and 19:00, the evening digest is due at 19:00, once, and not before");
   ok(!dg.isDue({ lastRunAt: dayAt(4, 19, 10) }, dayAt(5, 10, 0), two, true) && dg.isDue({ lastRunAt: dayAt(4, 19, 10) }, dayAt(7, 9, 5), two, true) && dg.isDue({ lastRunAt: dayAt(4, 19, 10) }, dayAt(5, 10, 0), two, false), "weekdays only: nothing is due on Saturday, Monday 9:00 catches up; every-day mode does run on Saturday");
   ok(dg.latestSlot(dayAt(7, 8, 0), two, true) === dayAt(4, 19, 0), "weekdays only: before Monday 9:00 the latest slot is Friday 19:00");
+  // bug: person opens the page / presses Refresh (digest is fresh) and sets a new time; when the time arrives the popup must still come, once
+  const nd = (st, now, cfg, ch) => dg.notifyDue(st, now, cfg, ch);
+  const cfgN = { times: ["09:00"], notify: "always", weekdays: false };
+  const changed = dayAt(4, 8, 30); // time was set at 08:30 for 09:00
+  ok(!dg.isDue({ lastRunAt: dayAt(4, 9, 5) }, dayAt(4, 9, 20), [[9, 0]], false) && nd({ lastRunAt: dayAt(4, 9, 5), notifiedSlot: 0 }, dayAt(4, 9, 20), cfgN, changed), "a digest refreshed after the slot still owes the popup of that slot (the reported bug)");
+  ok(!nd({ notifiedSlot: dayAt(4, 9, 0) }, dayAt(4, 9, 20), cfgN, changed), "once announced, the same slot never owes a second popup");
+  ok(!nd({ notifiedSlot: 0 }, dayAt(4, 9, 20), cfgN, dayAt(4, 9, 10)), "a time added after it had already passed waits for its next turn (no surprise popup at save)");
+  ok(!nd({ notifiedSlot: 0 }, dayAt(4, 9, 20), { ...cfgN, notify: "off" }, changed), "notifications off: nothing is owed");
+  ok(nd({ notifiedSlot: dayAt(3, 9, 0) }, dayAt(4, 9, 20), cfgN, changed) && !nd({ notifiedSlot: dayAt(4, 9, 0) }, dayAt(5, 9, 20), { ...cfgN, weekdays: true }, changed),"the next day's slot owes a popup again; weekend slots are skipped in weekday mode");
+  // run level: fresh digest + owed slot -> scheduled run still announces exactly once
+  const oHome = path.join(dir, "ohome"), oOut = path.join(dir, "oout"), oSent = [];
+  const oBase = { root: dir, home: oHome, outDir: oOut, net: false, git: false, days: 40, worktrees: false, cleanupDays: 30, notify: true, ifDue: true, notifier: (t, m) => { oSent.push(m); return { ok: true, channel: "fake" }; } };
+  dg.run({ ...oBase, notify: false, ifDue: false }); // "manual refresh": digest fresh, nobody notified
+  const nowT = new Date(), hh = nowT.getHours(), mm = nowT.getMinutes();
+  if (hh * 60 + mm >= 5) {
+    const slotT = new Date(nowT.getTime() - 3 * 60000); // a slot that passed 3 minutes ago
+    fs.writeFileSync(path.join(oHome, "config.json"), JSON.stringify({ times: [String(slotT.getHours()).padStart(2, "0") + ":" + String(slotT.getMinutes()).padStart(2, "0")], notify: "always", weekdays: false, changedAt: nowT.getTime() - 3600000 }));
+    const o1 = dg.run(oBase), o2 = dg.run(oBase);
+    ok(oSent.length === 1 && !o1.skipped && o2.skipped, "run: a fresh digest with an owed slot announces once, then the next trigger is quiet");
+  }
   const sHome = path.join(dir, "shome2"); fs.mkdirSync(sHome);
   fs.writeFileSync(path.join(sHome, "config.json"), JSON.stringify({ outDir: "X:\\keep", time: "10:00", reviewModel: "haiku" }));
   const sv = dg.saveSettings(sHome, { times: "19:00, 9:00 ,19:00", notify: "needs", weekdays: "on" }), sc = JSON.parse(fs.readFileSync(path.join(sHome, "config.json"), "utf8"));
@@ -394,7 +414,7 @@ ok(/EnvironmentVariables/.test(inst.macPlist("/x/node", "/x/d.cjs")) && /homebre
   const instN = require("./install.cjs");
   ok(/T10:30:00/.test(instN.winTaskXml("C:\\x.vbs", { time: "10:30" })) && /<integer>10<\/integer><key>Minute<\/key><integer>30/.test(instN.macPlist("/n", "/d.cjs", "10:30")), "the chosen time reaches the Windows task and the macOS job");
   // workspace folder
-  ok(instN.workspaceRoot("C:\\Users\\a\\My_Project\\.claude\\worktrees\\ticket-1") === "C:\\Users\\a\\My_Project" && instN.workspaceRoot("/Users/a/proj/.claude/worktrees/x/sub") === "/Users/a/proj" && instN.workspaceRoot("/Users/a/proj") === "/Users/a/proj", "a session in a worktree counts as its project folder (the workspace)");
+  ok(instN.workspaceRoot("C:\\Users\\a\\Main_Skill_File\\.claude\\worktrees\\ticket-1") === "C:\\Users\\a\\Main_Skill_File" && instN.workspaceRoot("/Users/a/proj/.claude/worktrees/x/sub") === "/Users/a/proj" && instN.workspaceRoot("/Users/a/proj") === "/Users/a/proj", "a session in a worktree counts as its project folder (the workspace)");
   // session-start hook in personal settings
   const sFile = path.join(dir, "settings-test.json");
   fs.writeFileSync(sFile, JSON.stringify({ env: { A: "1" }, hooks: { SessionStart: [{ hooks: [{ type: "command", command: "echo mine" }] }], Stop: [{ hooks: [{ type: "command", command: "echo stop" }] }] } }, null, 2));
@@ -592,6 +612,90 @@ ok(/data-tour="next"/.test(ui.PAGE) && /api\/tour\/done/.test(ui.PAGE) && /id="t
   ok(closed === 1 && (await call({ path: "/api/data", headers: K })).code === 0, "after Close nothing listens any more and the process is told to exit");
   fs.rmSync(dir, { recursive: true, force: true });
   console.log(fails ? `\n${fails} FAILED` : "\nall passed");
+  // ---- analytics, per-chat Ask Claude, archive, new routes (2026-12-07) ----
+  {
+    const dg2 = require("./digest.cjs"), rv2 = require("./review.cjs"), sdm = require("./scan.cjs");
+    const wait = async (f) => { for (let k = 0; k < 100; k++) { if (f()) return true; await new Promise((r) => setTimeout(r, 30)); } return false; };
+    // analytics: only measured numbers, counted once
+    const aHome = path.join(dir, "ahome"); fs.mkdirSync(aHome, { recursive: true });
+    fs.writeFileSync(path.join(aHome, "state.json"), JSON.stringify({ lastRunAt: 1, firstSeen: {}, done: {}, dismissed: {}, flagged: {}, snoozed: {}, metrics: { runs: 3, askTokens: 300, askCalls: 2, askRealCalls: 1 }, handoffs: { aaaaaaaa: { ctx: 100000, note: 500, usedAt: 5 }, bbbbbbbb: { ctx: 50000, note: 400 }, cccccccc: { ctx: 300, note: 900, usedAt: 6 } } }));
+    const a0 = dg2.analyticsOf(JSON.parse(fs.readFileSync(path.join(aHome, "state.json"), "utf8")), { wtSafeBytes: 2048 });
+    ok(a0.tokensSaved === 99500 && a0.handoffsUsed === 2 && a0.handoffsWritten === 3, "tokens saved = only notes a new chat really started from (unused notes count for nothing; a note larger than its chat counts 0, never negative)");
+    ok(a0.askTokens === 300 && a0.askCalls === 2 && a0.askReal === 1 && a0.bytesFreed === 0 && a0.freeableBytes === 2048, "Ask Claude totals, real-usage count and freeable space are read as they are");
+    dg2.recordRemoved(aHome, 2, 5000); dg2.recordRemoved(aHome, 1, 1000);
+    const as1 = JSON.parse(fs.readFileSync(path.join(aHome, "state.json"), "utf8")), a1 = dg2.analyticsOf(as1, null);
+    ok(as1.metrics.bytesFreed === 6000 && as1.metrics.worktreesRemoved === 3 && a1.bytesFreed === 6000 && a1.worktreesRemoved === 3, "worktree removals are added exactly once each (2 + 1 = 3 folders, 6000 bytes)");
+    ok(a1.series.length >= 1 && a1.series[a1.series.length - 1].bytesFreed === 6000 && a1.series[a1.series.length - 1].tokensSaved === 99500 && a1.series[a1.series.length - 1].askTokens === 300, "the last graph point is always today's real total");
+    ok(as1.history.length === 1, "samples within the same minute replace each other (no duplicate points)");
+    const mh = dg2.mergeHistory([{ at: 1, tokensSaved: 1, bytesFreed: 0, askTokens: 0 }, { at: 3 }], [{ at: 2 }, { at: 3 }]);
+    ok(mh.length === 3 && mh[0].at === 1 && mh[2].at === 3, "two histories are merged by time without duplicates");
+    ok(a1.series.every((p, i, arr) => !i || (p.bytesFreed >= arr[i - 1].bytesFreed)), "the freed-space graph never goes down");
+    // per-chat Ask Claude: counted once per successful call, real usage when reported, estimate otherwise, nothing when it fails
+    const cHome = path.join(dir, "chome"); fs.mkdirSync(cHome, { recursive: true });
+    fs.writeFileSync(path.join(cHome, "digest-data.json"), JSON.stringify({ pack: [{ sid: "abcd1234", group: "needs", title: "Fix the thing", ago: "1 day ago", first: "please fix", recap: "", lastText: "done?", items: ["Waiting on you: ok?"] }], needs: [{ sid: "abcd1234", title: "Fix the thing", items: [] }] }));
+    let calls = 0, reply = { ok: true, text: "Goal: fix it\nStatus: waiting\nStill open: one answer\nNext step: reply to the question\nVerdict: needs-you", usage: { input_tokens: 200, output_tokens: 60 } };
+    const chat = dg2.chatApi(cHome, { bin: "fake", signedIn: () => true, runner: async () => { calls++; return reply; } });
+    const inf = chat.info("abcd1234", "");
+    ok(inf.ok && inf.kind === "summary" && inf.tokens > 0 && inf.mode === "claude", "the cost is shown before anything is sent");
+    ok(chat.info("zzzzzzzz", "").ok === false, "an unknown chat is refused");
+    ok(chat.send("abcd1234", "").ok, "the first call (no text) asks for the 5-line explanation");
+    await wait(() => chat.view("abcd1234").job.state !== "running");
+    let cs = JSON.parse(fs.readFileSync(path.join(cHome, "state.json"), "utf8"));
+    const th1 = chat.view("abcd1234").messages;
+    ok(th1.length === 1 && th1[0].lines.length === 4 && th1[0].verdict === "needs-you" && th1[0].tokens === 260 && th1[0].real === true, "the reply is stored as 4 labelled lines + a verdict, with the real token count (200 in + 60 out)");
+    ok(cs.metrics.askTokens === 260 && cs.metrics.askCalls === 1 && cs.metrics.askRealCalls === 1, "analytics got exactly 260 tokens, 1 call, 1 real");
+    ok(rv2.loadReviews(cHome).abcd1234.verdict === "needs-you", "the explanation also becomes the card's Claude says line");
+    reply = { ok: true, text: "Only the reply to the question is left.", usage: null };
+    chat.send("abcd1234", "what exactly is left?"); await wait(() => chat.view("abcd1234").job.state === "done" && chat.view("abcd1234").messages.length === 3);
+    cs = JSON.parse(fs.readFileSync(path.join(cHome, "state.json"), "utf8"));
+    const th2 = chat.view("abcd1234").messages, m3 = th2[2];
+    ok(th2[1].role === "user" && th2[1].text === "what exactly is left?" && m3.real === false && m3.tokens > 0 && cs.metrics.askTokens === 260 + m3.tokens && cs.metrics.askCalls === 2 && cs.metrics.askRealCalls === 1, "an own question + a reply without usage: counted as an estimate, flagged as estimate, real-call count unchanged");
+    const finfo = chat.info("abcd1234", "explain simpler");
+    ok(finfo.kind === "follow" && /<history>/.test(finfo.prompt) && /what exactly is left/.test(finfo.prompt), "a follow-up carries the earlier exchange");
+    const before = JSON.parse(fs.readFileSync(path.join(cHome, "state.json"), "utf8")).metrics.askTokens;
+    reply = { ok: false, error: "boom" }; chat.send("abcd1234", "again?"); await wait(() => chat.view("abcd1234").job.state === "error");
+    const after = JSON.parse(fs.readFileSync(path.join(cHome, "state.json"), "utf8")).metrics.askTokens;
+    ok(after === before && chat.view("abcd1234").messages.length === 3, "a failed call counts nothing and stores nothing");
+    reply = { ok: true, text: "   ", usage: { input_tokens: 5, output_tokens: 0 } }; chat.send("abcd1234", "empty?"); await wait(() => chat.view("abcd1234").job.state === "error");
+    ok(JSON.parse(fs.readFileSync(path.join(cHome, "state.json"), "utf8")).metrics.askTokens === before, "an empty answer counts nothing");
+    ok(rv2.parseSummary("- **Goal:** a\nStatus: b\nbla\nVerdict: Probably done").verdict === "probably-done" && rv2.parseSummary("nothing useful").lines.length === 0, "the 5-line answer is read tolerantly; garbage gives no lines");
+    ok(rv2.tokensOf({ input_tokens: 10, output_tokens: 5 }, "x", "y").tokens === 15 && rv2.tokensOf(null, "x".repeat(40), "y".repeat(20)).tokens === 15 && rv2.tokensOf(null, "x", "y").real === false, "token count: reported usage, else characters / 4");
+    ok(calls === 4 || calls === 5, "only the confirmed sends reached the runner (" + calls + ")");
+    // the batch review never includes chats that are only in the per-chat list
+    ok(rv2.buildPack({ pack: [{ sid: "oooooooo", group: "old", title: "o", first: "x" }, { sid: "mmmmmmmm", group: "maybe", title: "m", first: "x" }] }, {}, { scope: "all" }).count === 1, "the 'ask about all' review leaves out old chats");
+    // archive: flag in the app's own data (one key, backup kept), digest forgets it, undo restores
+    const fakeApp = path.join(dir, "fakeapp"), sessDir = path.join(fakeApp, "claude-code-sessions", "u1", "u2"); fs.mkdirSync(sessDir, { recursive: true });
+    const sf = path.join(sessDir, "local_1111.json"); fs.writeFileSync(sf, JSON.stringify({ sessionId: "local_1111", cliSessionId: "abcd1234-0000-0000-0000-000000000000", isArchived: false, title: "keep me", nested: { a: 1 } }));
+    const arch = dg2.archiveApi(cHome, { roots: [fakeApp] });
+    ok(arch.archive("zzzzzzzz").ok === false && arch.archive("bad").ok === false, "archiving an unknown chat or a malformed id is refused");
+    const ar = arch.archive("abcd1234"), sj = JSON.parse(fs.readFileSync(sf, "utf8"));
+    ok(ar.ok && ar.app === "marked" && sj.isArchived === true && sj.title === "keep me" && sj.nested.a === 1, "archive sets isArchived and nothing else in the app's file");
+    ok(JSON.parse(fs.readFileSync(path.join(cHome, "archive-backup", "local_1111.json.bak"), "utf8")).isArchived === false, "the original app file is kept as a backup first");
+    ok(!(JSON.parse(fs.readFileSync(path.join(cHome, "digest-data.json"), "utf8")).needs || []).some((x) => x.sid === "abcd1234") && JSON.parse(fs.readFileSync(path.join(cHome, "state.json"), "utf8")).archived.abcd1234 > 0, "the chat leaves the digest at once and stays gone");
+    ok(arch.unarchive("abcd1234").app === "restored" && JSON.parse(fs.readFileSync(sf, "utf8")).isArchived === false && !JSON.parse(fs.readFileSync(path.join(cHome, "state.json"), "utf8")).archived.abcd1234, "undo restores both the app flag and the digest");
+    fs.writeFileSync(path.join(cHome, "digest-data.json"), JSON.stringify({ needs: [{ sid: "eeeeeeee", title: "x", items: [] }], pack: [] }));
+    ok(dg2.archiveApi(cHome, { roots: [fakeApp] }).archive("eeeeeeee").app === "not-found", "a chat the Claude app does not know: hidden here, app untouched, said so");
+    // open in app link
+    const lnk = dg2.appLink("Read x.md & go", dir);
+    ok(lnk.startsWith("claude://code/new?q=Read%20x.md%20%26%20go&folder=") && !dg2.appLink("x".repeat(15000), dir) && !/folder=/.test(dg2.appLink("hi", path.join(dir, "does-not-exist"))), "the Claude app link is encoded, skips a missing folder, and is dropped when too long");
+    // server routes need an explicit yes; archive/send are not reachable without it
+    const http = require("http"), uiMod = require("./ui.cjs"); const seen = [];
+    const srv = await uiMod.startServer({ dataFile: path.join(cHome, "digest-data.json"), applyTick: () => ({ ok: true }), readTicks: () => ({}), refresh: () => {}, analytics: () => ({ series: [] }), chat: { threads: () => ({}), view: () => ({ messages: [], job: { state: "idle" } }), info: () => ({ ok: true, mode: "claude", tokens: 5, prompt: "SECRET" }), send: (s) => { seen.push("send:" + s); return { ok: true }; } }, archive: { archive: (s) => { seen.push("arch:" + s); return { ok: true, app: "marked" }; }, unarchive: () => ({ ok: true }) } });
+    const post = (p, b) => new Promise((res) => { const r = http.request({ host: "127.0.0.1", port: srv.port, path: p, method: "POST", headers: { host: "127.0.0.1:" + srv.port, "content-type": "application/json", "x-digest-key": srv.key } }, (rs) => { let t = ""; rs.on("data", (c) => (t += c)); rs.on("end", () => res({ code: rs.statusCode, body: t })); }); r.end(JSON.stringify(b)); });
+    ok((await post("/api/archive", { sid: "abcd1234" })).code === 400 && (await post("/api/chat/send", { sid: "abcd1234", text: "hi" })).code === 400 && !seen.length, "archive and send are refused without the explicit confirmation from the page");
+    ok((await post("/api/archive", { sid: "abcd1234", confirm: true })).code === 200 && (await post("/api/chat/send", { sid: "abcd1234", text: "hi", confirm: true })).code === 200 && seen.join() === "arch:abcd1234,send:abcd1234", "with the confirmation they run");
+    const ir = JSON.parse((await post("/api/chat/info", { sid: "abcd1234", text: "x" })).body);
+    ok(ir.mode === "claude" && ir.prompt === undefined, "the chat excerpt stays on the server unless the person must copy it");
+    srv.close();
+    // the `digest` command: no output at all, page started in the background and still served after the command ended, second call reuses it
+    const { spawnSync: sps } = require("child_process");
+    const q1 = sps(process.execPath, [path.join(__dirname, "digest.cjs"), "ui", "--detach", "--no-open", "--no-refresh", "--home", cHome], { encoding: "utf8", timeout: 30000 });
+    const uj = JSON.parse(fs.readFileSync(path.join(cHome, "ui-url.json"), "utf8"));
+    const served = await new Promise((res) => http.get(uj.url, (r) => { r.resume(); res(r.statusCode); }).on("error", () => res(0)));
+    const q2 = sps(process.execPath, [path.join(__dirname, "digest.cjs"), "ui", "--detach", "--no-open", "--no-refresh", "--home", cHome], { encoding: "utf8", timeout: 30000 });
+    ok(q1.status === 0 && q1.stdout === "" && q1.stderr === "" && served === 200 && q2.status === 0 && q2.stdout === "" && JSON.parse(fs.readFileSync(path.join(cHome, "ui-url.json"), "utf8")).url === uj.url, "`digest` prints nothing, leaves the page running in the background, and a second call reuses it");
+    const cu = new URL(uj.url); await new Promise((res) => { const r = http.request({ host: cu.hostname, port: cu.port, path: "/api/close", method: "POST", headers: { "content-type": "application/json", "x-digest-key": cu.searchParams.get("k") } }, (x) => { x.resume(); res(); }); r.on("error", res); r.end("{}"); });
+  }
   process.exit(fails ? 1 : 0);
 })();
 
