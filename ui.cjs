@@ -249,7 +249,7 @@ function details(x){
   return '<details class="more" data-key="'+key+'"'+(opened[key]||chatOpen[x.sid]||(chatThreads[x.sid]||[]).length?' open':'')+'><summary>Details'+((chatThreads[x.sid]||[]).length?' (Claude explained this chat)':'')+'</summary>'+(kv?'<div class="kv">'+kv+'</div>':'')+chatBlock(x.sid)+'</details>';
 }
 function askBtn(sid){var has=(chatThreads[sid]||[]).length;return '<span class="hdbtns"><button class="ex" data-explain="'+esc(sid)+'" title="Ask Claude about this chat only. Nothing is sent until you press Send.">'+(chatOpen[sid]?'Close Claude':has?'Ask again':'Ask Claude')+'</button><button class="ex" data-arch="'+esc(sid)+'" title="Archive this chat (asks first)">Archive</button></span>';}
-function archBar(sid){if(!archiveAsk[sid])return '';return '<div class="arch"><b>Archive this chat?</b> It leaves this list and is marked archived in the Claude app, where you can unarchive it. Nothing is deleted. <button class="danger" data-arch-yes="'+esc(sid)+'">Yes, archive</button><button data-arch-no="'+esc(sid)+'">Cancel</button></div>';}
+function archBar(sid){if(!archiveAsk[sid])return '';return '<div class="arch"><b>Archive this chat?</b> It leaves this list for good (Undo is offered right after). Nothing is deleted, and the Claude app is not changed: archive it there yourself if you want it gone from the app too. <button class="danger" data-arch-yes="'+esc(sid)+'">Yes, archive</button><button data-arch-no="'+esc(sid)+'">Cancel</button></div>';}
 function msgHtml(m){
   if(m.role==='user')return '<div class="bub me">'+esc(m.text)+'</div>';
   var h='<div class="bub cl">';
@@ -544,7 +544,7 @@ document.addEventListener('click',function(e){
     var as=el.getAttribute('data-arch-yes'); el.disabled=true; el.textContent='Archiving...';
     api('/api/archive',{sid:as,confirm:true}).then(function(r){
       delete archiveAsk[as];
-      toast(r.app==='marked'?'Archived. It is marked archived in the Claude app too'+(r.appRunning?' (the app is open: restart it to see the change there).':'.'):r.app==='not-found'?'Archived here. Claude has no matching chat on this computer, so nothing was changed in the app.':'Hidden here, but the Claude app could not be changed. Archive it in the app yourself.');
+      toast('Archived here. The Claude app is not changed from this page: open the chat there and archive it if you want it gone from the app too.');
       return load();
     }).catch(function(x){delete archiveAsk[as];render();showErr('Could not archive: '+x.message);});
     return;

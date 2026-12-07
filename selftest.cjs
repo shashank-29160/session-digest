@@ -663,18 +663,15 @@ ok(/data-tour="next"/.test(ui.PAGE) && /api\/tour\/done/.test(ui.PAGE) && /id="t
     ok(calls === 4 || calls === 5, "only the confirmed sends reached the runner (" + calls + ")");
     // the batch review never includes chats that are only in the per-chat list
     ok(rv2.buildPack({ pack: [{ sid: "oooooooo", group: "old", title: "o", first: "x" }, { sid: "mmmmmmmm", group: "maybe", title: "m", first: "x" }] }, {}, { scope: "all" }).count === 1, "the 'ask about all' review leaves out old chats");
-    // archive: flag in the app's own data (one key, backup kept), digest forgets it, undo restores
+    // archive: hides the chat here only (the Claude app ignores outside edits, so its files are never touched); undo brings it back
     const fakeApp = path.join(dir, "fakeapp"), sessDir = path.join(fakeApp, "claude-code-sessions", "u1", "u2"); fs.mkdirSync(sessDir, { recursive: true });
-    const sf = path.join(sessDir, "local_1111.json"); fs.writeFileSync(sf, JSON.stringify({ sessionId: "local_1111", cliSessionId: "abcd1234-0000-0000-0000-000000000000", isArchived: false, title: "keep me", nested: { a: 1 } }));
+    const sf = path.join(sessDir, "local_1111.json"), sfText = JSON.stringify({ sessionId: "local_1111", cliSessionId: "abcd1234-0000-0000-0000-000000000000", isArchived: false, title: "keep me" }); fs.writeFileSync(sf, sfText);
     const arch = dg2.archiveApi(cHome, { roots: [fakeApp] });
     ok(arch.archive("zzzzzzzz").ok === false && arch.archive("bad").ok === false, "archiving an unknown chat or a malformed id is refused");
-    const ar = arch.archive("abcd1234"), sj = JSON.parse(fs.readFileSync(sf, "utf8"));
-    ok(ar.ok && ar.app === "marked" && sj.isArchived === true && sj.title === "keep me" && sj.nested.a === 1, "archive sets isArchived and nothing else in the app's file");
-    ok(JSON.parse(fs.readFileSync(path.join(cHome, "archive-backup", "local_1111.json.bak"), "utf8")).isArchived === false, "the original app file is kept as a backup first");
+    const ar = arch.archive("abcd1234");
+    ok(ar.ok && ar.app === "manual" && fs.readFileSync(sf, "utf8") === sfText && !fs.existsSync(path.join(cHome, "archive-backup")), "archive never touches the Claude app's files and says the app is a manual step");
     ok(!(JSON.parse(fs.readFileSync(path.join(cHome, "digest-data.json"), "utf8")).needs || []).some((x) => x.sid === "abcd1234") && JSON.parse(fs.readFileSync(path.join(cHome, "state.json"), "utf8")).archived.abcd1234 > 0, "the chat leaves the digest at once and stays gone");
-    ok(arch.unarchive("abcd1234").app === "restored" && JSON.parse(fs.readFileSync(sf, "utf8")).isArchived === false && !JSON.parse(fs.readFileSync(path.join(cHome, "state.json"), "utf8")).archived.abcd1234, "undo restores both the app flag and the digest");
-    fs.writeFileSync(path.join(cHome, "digest-data.json"), JSON.stringify({ needs: [{ sid: "eeeeeeee", title: "x", items: [] }], pack: [] }));
-    ok(dg2.archiveApi(cHome, { roots: [fakeApp] }).archive("eeeeeeee").app === "not-found", "a chat the Claude app does not know: hidden here, app untouched, said so");
+    ok(arch.unarchive("abcd1234").ok && !JSON.parse(fs.readFileSync(path.join(cHome, "state.json"), "utf8")).archived.abcd1234 && fs.readFileSync(sf, "utf8") === sfText, "undo brings it back to the digest and still leaves the app files alone");
     // open in app link
     const lnk = dg2.appLink("Read x.md & go", dir);
     ok(lnk.startsWith("claude://code/new?q=Read%20x.md%20%26%20go&folder=") && !dg2.appLink("x".repeat(15000), dir) && !/folder=/.test(dg2.appLink("hi", path.join(dir, "does-not-exist"))), "the Claude app link is encoded, skips a missing folder, and is dropped when too long");

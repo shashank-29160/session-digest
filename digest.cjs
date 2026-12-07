@@ -823,7 +823,7 @@ function chatApi(home, opt = {}) {
   };
 }
 
-/** Archive a chat from the page. 1) the digest forgets it (reversible, in state.json). 2) if Claude's own data folder has that chat, its isArchived flag is set (one key, backup kept). */
+/** Where Claude's desktop app keeps its data (read-only use: open-in-app links). Archive from the page only hides the chat in the digest (reversible, state.json). */
 function appSessionRoots() {
   const env = process.env.SESSION_DIGEST_CLAUDE_DATA; if (env) return [env];
   const h = os.homedir(), r = [];
@@ -870,21 +870,6 @@ function claudeAppRunning() {
 }
 function archiveApi(home, opt = {}) {
   const dataFile = path.join(home, "digest-data.json");
-  const setFlag = (sid, value) => {
-    const hits = findAppSession(sid, opt.roots);
-    if (!hits.length) return "not-found";
-    try {
-      for (const h of hits) {
-        const bdir = path.join(home, "archive-backup"); fs.mkdirSync(bdir, { recursive: true });
-        const bak = path.join(bdir, path.basename(h.file) + ".bak"); if (!fs.existsSync(bak)) fs.copyFileSync(h.file, bak); // the original, kept once
-        const j = readJson(h.file, null); if (!j || typeof j.isArchived !== "boolean") return "failed";
-        j.isArchived = value;
-        sd.writeAtomic(h.file, JSON.stringify(j));
-        if (readJson(h.file, {}).isArchived !== value) return "failed"; // read back: never report a change that did not land
-      }
-      return value ? "marked" : "restored";
-    } catch { return "failed"; }
-  };
   return {
     archive(sid) {
       if (!/^[0-9a-zA-Z-]{8}$/.test(sid)) return { ok: false, error: "bad id" };
@@ -894,13 +879,14 @@ function archiveApi(home, opt = {}) {
       sd.writeAtomic(path.join(home, "state.json"), JSON.stringify(s));
       const d2 = readJson(dataFile, null); // the page must not show it a moment longer
       if (d2) { for (const k of ["needs", "maybe", "continued", "unclear", "old", "pack"]) if (Array.isArray(d2[k])) d2[k] = d2[k].filter((x) => x.sid !== sid); sd.writeAtomic(dataFile, JSON.stringify(d2)); }
-      const app = setFlag(sid, true);
-      return { ok: true, app, appRunning: claudeAppRunning() };
+      // Tested on the real Claude app (2026-12-07): editing its session file is not picked up (the app keeps its own copy and overwrites it),
+      // so the app is never touched. The person archives it in the app themselves; the page says so.
+      return { ok: true, app: "manual" };
     },
     unarchive(sid) {
       if (!/^[0-9a-zA-Z-]{8}$/.test(sid)) return { ok: false, error: "bad id" };
       const s = loadState(home); if (s.archived) delete s.archived[sid]; sd.writeAtomic(path.join(home, "state.json"), JSON.stringify(s));
-      return { ok: true, app: setFlag(sid, false) };
+      return { ok: true };
     },
   };
 }
