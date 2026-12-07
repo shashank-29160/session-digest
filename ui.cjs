@@ -521,7 +521,7 @@ function startPoll(){
     }
   }).catch(function(){});},2000);
 }
-var preT0=Date.now();function hidePre(){var p=document.getElementById('pre');if(!p||p.className==='gone')return;setTimeout(function(){p.className='gone';setTimeout(function(){if(p.parentNode)p.parentNode.removeChild(p);},450);},Math.max(0,700-(Date.now()-preT0)));}
+var preT0=Date.now();function hidePre(){var p=document.getElementById('pre');if(!p||p.className==='gone')return;setTimeout(function(){p.className='gone';setTimeout(function(){if(p.parentNode)p.parentNode.removeChild(p);},450);},Math.max(0,1700-(Date.now()-preT0)));}
 function apply(r){var firstLoad=!data;syncForm();data=r.data;if(r.tourDone===false)tourDone=false;settings=r.settings||settings;analytics=r.analytics||analytics;(function(t){Object.keys(t||{}).forEach(function(k){if(!(chatJob[k]&&chatJob[k].state==='running'))chatThreads[k]=t[k];});})(r.threads);ticked=r.ticked||{};reviews=r.reviews||{};review=r.review||{state:'idle'};render();hidePre();showErr('');if(review.state==='running')startPoll();if(firstLoad&&!tourDone&&tourStep<0){tourDone=true;api('/api/tour/done',{}).catch(function(){});setTimeout(tourStart,400);}}
 function load(){return api('/api/data').then(apply).catch(function(e){hidePre();showErr('Could not load the digest: '+e.message);});}
 document.addEventListener('change',function(e){if(e.target&&e.target.id==='statrange'){statRange=parseInt(e.target.value,10)||30;statRedraw();}});
